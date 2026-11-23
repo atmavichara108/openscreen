@@ -16,7 +16,8 @@ export class RecordingsDirManager {
 	private pending: Promise<unknown> = Promise.resolve();
 
 	constructor(userDataPath: string, isRecording: () => boolean) {
-		this.defaultDir = path.join(userDataPath, "recordings");
+		// Дефолтный каталог записей под Корабль: ~/Videos/screencasts (адаптация Отдела «Приложений»).
+		this.defaultDir = path.join(process.env.HOME || userDataPath, "Videos", "screencasts");
 		this.store = new RecordingsLocationStore(userDataPath);
 		this.isRecording = isRecording;
 		this.current = this.store.getCustomDir() ?? this.defaultDir;
