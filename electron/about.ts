@@ -57,5 +57,6 @@ export function formatAboutDetail(facts: AboutFacts): string {
 		`Electron ${facts.electron} · Chromium ${facts.chrome} · Node ${facts.node}`,
 		`${facts.platform} ${facts.arch} · ${facts.channel}`,
 		WEBSITE_URL,
+		"Адаптация под платформу Корабль — Отдел «Приложений»",
 	].join("\n");
 }
