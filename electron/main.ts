@@ -751,7 +751,8 @@ async function installWhenReady() {
 	if (blocked) await showBlockedInstall(blocked);
 }
 
-let usagePingEnabled = true;
+// Отключено по умолчанию для контура Корабля (приватность; адаптация Отдела «Приложений»).
+let usagePingEnabled = false;
 
 /** Hidden where the ping never runs anyway: a dev build, or DO_NOT_TRACK set. */
 function showUsagePingToggle(): boolean {
