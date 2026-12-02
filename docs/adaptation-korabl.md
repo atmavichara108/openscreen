@@ -73,8 +73,20 @@
    в редакторе не теряется — путь `hide`, не `close`) и возвращает/создаёт скрытое.
 4. **Приватность — СДЕЛАНО** (usage-ping off по умолчанию, Apps-dev, `4061d1773`,
    приёмка PASS); строка адаптации в About (`efccb9723`).
-5. **Пресеты экспорта** под наши сценарии (демо/гифки для КРУК/Mail Hub) — ждём Apps-dev.
+5. **Пресеты экспорта — СДЕЛАНО** (Apps-dev, `fdf6b53b0`, ветка `task/ui-korabl-20261123`,
+   push в origin): тип `ExportPreset` + `EXPORT_PRESETS` в `src/lib/exporter/types.ts`
+   (Демо КРУК MP4/720p/30fps, Гифка Mail Hub GIF/15fps/loop, Инструкция 1080p/source/60fps),
+   селектор пресетов в `ExportDialog.tsx`, i18n ru/en (`exportPresets.*`). tsc clean.
 6. **Брендирование** — имя/иконка под Корабль при сохранении копирайта и MIT/NOTICE.
+   Факты разведки (02.12, Apps-dev): LICENSE несёт оба копирайта (Vaddem 2025 +
+   contributors 2025-2026, MIT); строка `copyright` в electron-builder.json5 обязана
+   оставаться байт-в-байт с `COPYRIGHT` в `electron/about.ts` (тест `about.test.ts`
+   пиннит; кормит Info.plist / Windows LegalCopyright). Смена `appId`/`productName`
+   меняет путь userData (`~/.config/openscreen`) — настройки и `recordings-location.json`
+   «потеряются», нужен `app.setName`-ход или осознанное решение. Поверхности:
+   `PRODUCT_NAME` (about.ts, main.ts), иконки `icons/icons/png/{16..1024}` + icns/ico,
+   трей `public/trayTemplate*.png` + `public/openscreen.png`, плитки `build/appx/`.
+   **Решение об имени — за владельцем** (внешне видимое).
 7. **Дистрибутив под Linux** — отдельная задача (по пилоту 19.11): сборка нативных
    частей проходит (`build:native:linux`, `build:native:compositor:linux` 3 мин 43 с,
    `fetch:ffmpeg:sdk`), но упаковка требует `libonnxruntime.so` (это **фоновый эффект
