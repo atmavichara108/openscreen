@@ -7,6 +7,7 @@ export { StreamingVideoDecoder } from "./streamingDecoder";
 export type {
 	ExportConfig,
 	ExportFormat,
+	ExportPreset,
 	ExportProgress,
 	ExportQuality,
 	ExportResult,
@@ -19,6 +20,7 @@ export type {
 	VideoFrameData,
 } from "./types";
 export {
+	EXPORT_PRESETS,
 	GIF_FRAME_RATES,
 	GIF_SIZE_PRESETS,
 	isValidGifFrameRate,

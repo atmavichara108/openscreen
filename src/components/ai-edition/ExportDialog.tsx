@@ -23,7 +23,9 @@ import { getEditorSettings } from "@/lib/ai-edition/store/editorSettings";
 import { assetCameraSource } from "@/lib/ai-edition/timeline/camera";
 import { resolveClipSourceEndSec } from "@/lib/ai-edition/timeline/clipDuration";
 import {
+	EXPORT_PRESETS,
 	type ExportFormat,
+	type ExportPreset,
 	type ExportProgress,
 	type ExportQuality,
 	GIF_FRAME_RATES,
@@ -171,6 +173,18 @@ export function ExportDialog({ open, onClose, document }: ExportDialogProps) {
 	const [gifFrameRate, setGifFrameRate] = useState<GifFrameRate>(15);
 	const [gifSize, setGifSize] = useState<GifSizePreset>("medium");
 	const [gifLoop, setGifLoop] = useState(true);
+	const [preset, setPreset] = useState<ExportPreset | null>(null);
+
+	/** Применяет предустановленный набор настроек под сценарий Корабля. */
+	const applyPreset = (p: ExportPreset) => {
+		setFormat(p.format);
+		if (p.quality) setQuality(p.quality);
+		if (p.fps) setFps(p.fps);
+		if (p.gifFrameRate) setGifFrameRate(p.gifFrameRate);
+		if (p.gifSizePreset) setGifSize(p.gifSizePreset);
+		if (p.gifLoop !== undefined) setGifLoop(p.gifLoop);
+		setPreset(p);
+	};
 	const [phase, setPhase] = useState<Phase>("idle");
 	const [progress, setProgress] = useState<ExportProgress | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -535,6 +549,55 @@ export function ExportDialog({ open, onClose, document }: ExportDialogProps) {
 			subtitle={t("exportDialog.subtitle")}
 		>
 			<div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+				<div
+					style={{
+						display: "flex",
+						flexDirection: "column",
+						gap: 8,
+					}}
+				>
+					<div className={styles.groupLabel}>{t("exportDialog.preset")}</div>
+					<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+						{EXPORT_PRESETS.map((p) => {
+							const active = preset?.id === p.id;
+							return (
+								<button
+									type="button"
+									key={p.id}
+									disabled={isBusy}
+									onClick={() => applyPreset(p)}
+									style={{
+										display: "flex",
+										flexDirection: "column",
+										gap: 4,
+										padding: "10px 12px",
+										border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
+										borderRadius: 8,
+										background: active ? "var(--accent-weak)" : "var(--bg-2)",
+										color: "var(--fg)",
+										cursor: "pointer",
+										font: "500 12px/1.2 var(--font-body)",
+										minWidth: 110,
+									}}
+								>
+									<span
+										style={{
+											fontWeight: 600,
+											color: active ? "var(--accent)" : "var(--fg-2)",
+										}}
+									>
+										{t(p.labelKey)}
+									</span>
+									<span style={{ font: "400 11px/1.2 var(--font-body)", color: "var(--muted)" }}>
+										{p.format === "gif"
+											? `GIF · ${p.gifSizePreset ?? "medium"} · ${p.gifFrameRate ?? 15} FPS`
+											: `MP4 · ${p.quality ?? "medium"} · ${p.fps ?? 60} FPS`}
+									</span>
+								</button>
+							);
+						})}
+					</div>
+				</div>
 				<div
 					style={{
 						display: "grid",

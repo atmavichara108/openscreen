@@ -55,6 +55,45 @@ export interface GifExportConfig {
 	height: number;
 }
 
+/** Предустановленный набор настроек экспорта под сценарий Корабля (КРУК / Mail Hub).
+ *  Применяется одним выбором — перезаписывает format/quality/fps/GIF-параметры. */
+export interface ExportPreset {
+	id: string;
+	labelKey: string;
+	format: ExportFormat;
+	quality?: ExportQuality;
+	fps?: Mp4FrameRate;
+	gifFrameRate?: GifFrameRate;
+	gifSizePreset?: GifSizePreset;
+	gifLoop?: boolean;
+}
+
+/** Пресеты под сценарии Корабля (КРУК и Mail Hub). */
+export const EXPORT_PRESETS: ExportPreset[] = [
+	{
+		id: "kruk-demo",
+		labelKey: "exportPresets.krukDemo",
+		format: "mp4",
+		quality: "medium",
+		fps: 30,
+	},
+	{
+		id: "mailhub-gif",
+		labelKey: "exportPresets.mailhubGif",
+		format: "gif",
+		gifFrameRate: 15,
+		gifSizePreset: "medium",
+		gifLoop: true,
+	},
+	{
+		id: "instruction-1080p",
+		labelKey: "exportPresets.instruction1080p",
+		format: "mp4",
+		quality: "source",
+		fps: 60,
+	},
+];
+
 export interface ExportSettings {
 	format: ExportFormat;
 	// MP4 settings
