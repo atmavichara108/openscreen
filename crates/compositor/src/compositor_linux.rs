@@ -464,6 +464,9 @@ pub struct Compositor {
     /// Effets shader de la scène, compilés une fois par source, les moins récents évincés au-delà
     /// de `SHADER_FX_CACHE`.
     shader_fx: RefCell<std::collections::HashMap<u64, ShaderFxEntry>>,
+    /// Les images des effets (`image()`), par chemin : chargées au premier usage. `None` : le
+    /// fichier ne se charge pas, et on ne le redemande pas à chaque frame.
+    fx_images: RefCell<std::collections::HashMap<String, Option<(wgpu::TextureView, u32, u32)>>>,
     shader_fx_tick: std::cell::Cell<u64>,
     /// Vrai par défaut : une frame dont l'effet compile encore attend son pipeline, parce qu'un
     /// export ne doit jamais rendre de frame sans l'effet. La preview le passe à faux et saute
@@ -770,6 +773,16 @@ impl Compositor {
                         multisampled: false,
                     },
                 ),
+                // `image()` : déclaré par les seuls effets qui portent une image. Un layout peut
+                // porter un binding que le module n'a pas.
+                fx_entry(
+                    5,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
             ],
         });
         let shader_fx_layout = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -854,6 +867,7 @@ impl Compositor {
             shader_fx_bgl,
             shader_fx_layout,
             shader_fx: RefCell::new(std::collections::HashMap::new()),
+            fx_images: RefCell::new(std::collections::HashMap::new()),
             shader_fx_tick: std::cell::Cell::new(0),
             shader_fx_blocking: std::cell::Cell::new(true),
             text_layer: RefCell::new(None),
@@ -1326,15 +1340,15 @@ impl Compositor {
     ) -> std::sync::mpsc::Receiver<Result<wgpu::RenderPipeline, String>> {
         let (tx, rx) = std::sync::mpsc::channel();
         let (device, layout) = (self.gpu.device.clone(), self.shader_fx_layout.clone());
-        let (code, params) = (effect.code.clone(), effect.params.clone());
+        let (code, params, image) = (effect.code.clone(), effect.params.clone(), effect.image.is_some());
         std::thread::Builder::new()
             .name("shader-fx".into())
             .spawn(move || {
-                let built = crate::shader_fx::analyze(&code, &params).map(|_| {
+                let built = crate::shader_fx::analyze(&code, &params, image).map(|_| {
                     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                         label: Some("shader-fx"),
                         source: wgpu::ShaderSource::Wgsl(
-                            crate::shader_fx::module_source(&code, &params).into(),
+                            crate::shader_fx::module_source(&code, &params, image).into(),
                         ),
                     });
                     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1415,6 +1429,8 @@ impl Compositor {
         footage: Option<&wgpu::TextureView>,
     ) {
         let Some(pipeline) = self.shader_fx_ready(effect) else { return };
+        let image = effect.image.as_deref().and_then(|path| self.fx_image(path));
+        let ctx = &image.as_ref().map_or(*ctx, |(_, w, h)| ctx.with_image(*w, *h));
         let ctx_bytes = unsafe {
             std::slice::from_raw_parts(
                 ctx as *const crate::shader_fx::FxContext as *const u8,
@@ -1422,7 +1438,7 @@ impl Compositor {
             )
         };
         let params: Vec<u8> =
-            crate::shader_fx::pack_params(effect).iter().flat_map(|v| v.to_ne_bytes()).collect();
+            crate::shader_fx::pack_params(effect, ctx.region[2]).iter().flat_map(|v| v.to_ne_bytes()).collect();
         let uniform = |label: &str, contents: &[u8]| {
             self.gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -1431,10 +1447,15 @@ impl Compositor {
             })
         };
         let (ctx_buf, params_buf) = (uniform("shader-fx-ctx", ctx_bytes), uniform("shader-fx-params", &params));
-        // Les bindings du prélude : la frame (0), le sampler (1), `ctx` (2), `params` (3) et
-        // `footage()` (4), une texture vide pour un effet qui ne la lit pas.
-        let dummy = footage.is_none().then(|| self.dummy_view());
-        let footage = footage.or(dummy.as_ref()).expect("une vue ou l'autre");
+        // Les bindings du prélude : la frame (0), le sampler (1), `ctx` (2), `params` (3),
+        // `footage()` (4) et `image()` (5). Une texture vide pour ce que l'effet n'a pas.
+        let dummy = self.dummy_view();
+        let footage = footage.unwrap_or(&dummy);
+        // Une image attendue mais illisible se lit transparente. Sans image, le module n'a pas ce
+        // binding : la texture vide suffit.
+        let blank = (image.is_none() && effect.image.is_some())
+            .then(|| self.rgba_texture(&[0; 4], 1, 1).create_view(&wgpu::TextureViewDescriptor::default()));
+        let image = image.as_ref().map(|(view, _, _)| view).or(blank.as_ref()).unwrap_or(&dummy);
         let bind = self.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shader-fx"),
             layout: &self.shader_fx_bgl,
@@ -1450,6 +1471,7 @@ impl Compositor {
                 wgpu::BindGroupEntry { binding: 2, resource: ctx_buf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: params_buf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(footage) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(image) },
             ],
         });
         encoder.copy_texture_to_texture(
@@ -1830,7 +1852,34 @@ impl Compositor {
                 .to_rgba8()
         };
         let (w, h) = (img.width(), img.height());
-        let pixels = img.into_raw();
+        Ok((self.rgba_texture(&img.into_raw(), w, h), w, h))
+    }
+
+    /// L'image d'un effet (`image()`), chargée au premier usage et gardée par chemin : l'app
+    /// nomme le fichier d'après son contenu, un chemin ne change donc jamais d'image. `None` si
+    /// elle ne se charge pas : l'effet lit alors du transparent.
+    // ponytail: décodée sur le thread de rendu à la première frame qui la montre ; à déplacer
+    // vers le thread de compilation si une grande image fait sauter la preview.
+    fn fx_image(&self, path: &str) -> Option<(wgpu::TextureView, u32, u32)> {
+        if let Some(hit) = self.fx_images.borrow().get(path) {
+            return hit.clone();
+        }
+        let loaded = crate::shader_fx::load_image(path).map_err(|e| eprintln!("[shader-fx] {e}")).ok().map(|img| {
+            let view = self
+                .rgba_texture(&img.rgba, img.width, img.height)
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            (view, img.width, img.height)
+        });
+        let mut images = self.fx_images.borrow_mut();
+        if images.len() >= crate::shader_fx::IMAGE_CACHE {
+            images.clear();
+        }
+        images.insert(path.to_string(), loaded.clone());
+        loaded
+    }
+
+    /// Des pixels RGBA8 → texture.
+    fn rgba_texture(&self, pixels: &[u8], w: u32, h: u32) -> wgpu::Texture {
         let tex = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sprite"),
             size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -1848,7 +1897,7 @@ impl Compositor {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &pixels,
+            pixels,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(w * 4),
@@ -1856,7 +1905,7 @@ impl Compositor {
             },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
-        Ok((tex, w, h))
+        tex
     }
 
     /// Champ de distance du sprite `path` (binding 2 du mode 15) et sa forme, calcules au
@@ -4561,6 +4610,71 @@ mod tests {
         gpu
     }
 
+    /// Vrai si le device a active les deux extensions dont depend l'export dmabuf —
+    /// la meme condition que la garde de `create_exportable_staging`.
+    fn has_external_memory(device: &wgpu::Device) -> bool {
+        unsafe {
+            device.as_hal::<wgpu_hal::api::Vulkan, _, _>(|hal| {
+                hal.is_some_and(|hal| {
+                    let enabled = hal.enabled_device_extensions();
+                    enabled.contains(&ash::khr::external_memory_fd::NAME)
+                        && enabled.contains(&ash::ext::external_memory_dma_buf::NAME)
+                })
+            })
+        }
+    }
+
+    /// Vrai si le device sait exporter en dmabuf un buffer `TRANSFER_DST` de `size`
+    /// octets dans une memoire HOST_VISIBLE | HOST_COHERENT, ce qu'exige
+    /// `create_exportable_staging` apres sa garde d'extensions. Les extensions seules
+    /// ne le promettent pas : Vulkan rend ces capacites par parametres de buffer.
+    fn supports_exportable_staging(device: &wgpu::Device, size: u64) -> bool {
+        use ash::vk;
+        if !has_external_memory(device) {
+            return false;
+        }
+        unsafe {
+            device.as_hal::<wgpu_hal::api::Vulkan, _, _>(|hal| {
+                let Some(hal) = hal else { return false };
+                let dev = hal.raw_device();
+                let phys = hal.raw_physical_device();
+                let instance = hal.shared_instance().raw_instance();
+                let usage = vk::BufferUsageFlags::TRANSFER_DST;
+                let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
+
+                let info = vk::PhysicalDeviceExternalBufferInfo::default()
+                    .usage(usage)
+                    .handle_type(handle);
+                let mut props = vk::ExternalBufferProperties::default();
+                instance.get_physical_device_external_buffer_properties(phys, &info, &mut props);
+                if !props
+                    .external_memory_properties
+                    .external_memory_features
+                    .contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE)
+                {
+                    return false;
+                }
+
+                let mut ext_info = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle);
+                let bci = vk::BufferCreateInfo::default()
+                    .push_next(&mut ext_info)
+                    .size(size)
+                    .usage(usage)
+                    .sharing_mode(vk::SharingMode::EXCLUSIVE);
+                let Ok(raw) = dev.create_buffer(&bci, None) else { return false };
+                let req = dev.get_buffer_memory_requirements(raw);
+                dev.destroy_buffer(raw, None);
+                let mem = instance.get_physical_device_memory_properties(phys);
+                let want =
+                    vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+                (0..mem.memory_type_count).any(|i| {
+                    req.memory_type_bits & (1 << i) != 0
+                        && mem.memory_types[i as usize].property_flags.contains(want)
+                })
+            })
+        }
+    }
+
     /// Deux `TextureView` NV12-split, comme `linux_frames::nv12_planes` en rend.
     ///
     /// Les textures ne sont pas retournees : en wgpu une `TextureView` garde la
@@ -4655,10 +4769,16 @@ mod tests {
         let Some(gpu) = gpu() else { return };
         let comp = Compositor::new_sized(&gpu, 320, 180).expect("Compositor::new_sized");
         const N: u64 = 4096;
-        let Some(st) = comp.create_exportable_staging(N) else {
-            eprintln!("pas d'extensions de memoire externe — test saute");
+        // On ne saute QUE si le device ne sait pas faire ce buffer. Sauter sur tout
+        // `None` laisserait passer en silence une garde de `create_exportable_staging`
+        // qui refuserait a tort un device capable.
+        if !supports_exportable_staging(&gpu.device, N) {
+            eprintln!("pas de buffer dmabuf exportable et coherent sur ce device — test saute");
             return;
-        };
+        }
+        let st = comp
+            .create_exportable_staging(N)
+            .expect("staging exportable attendu sur un device qui le supporte");
         assert!(st.fd >= 0, "descripteur dmabuf invalide");
         assert_eq!(st.size, N);
 
@@ -4672,6 +4792,47 @@ mod tests {
         let got = st.read_back().expect("read_back");
         assert_eq!(got.len(), N as usize);
         assert_eq!(got, pattern, "la memoire exportee ne porte pas ce que wgpu y a ecrit");
+    }
+
+    /// Un device ouvert SANS les extensions de memoire externe doit rendre `None`, pas
+    /// avorter le processus. C'est le cas d'un portable hybride AMD + NVIDIA : wgpu y
+    /// prend la NVIDIA sans export dmabuf, `VaapiEncoder::open` reussit sur l'AMD, et
+    /// l'appel suivant paniquait dans ash (« Unable to load get_memory_fd_khr ») au
+    /// clic sur Exporter (#1622).
+    ///
+    /// Le device est ouvert par `request_device`, le chemin standard de wgpu, qui
+    /// n'active pas ces extensions — exactement ce que `create_async` garde quand
+    /// `open_device_with_dmabuf_export` echoue.
+    #[test]
+    fn exportable_staging_without_external_memory_is_none_not_an_abort() {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::VULKAN,
+            ..Default::default()
+        });
+        let Some(adapter) = pollster::block_on(
+            instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
+        ) else {
+            eprintln!("pas d'adaptateur Vulkan — test saute");
+            return;
+        };
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
+                .expect("request_device");
+        if has_external_memory(&device) {
+            eprintln!("wgpu active deja la memoire externe sur ce pilote — test saute");
+            return;
+        }
+        let gpu = Gpu {
+            device,
+            context: queue,
+            backend: crate::d3d::Backend::Hardware,
+            feature_level: 0,
+        };
+        let comp = Compositor::new_sized(&gpu, 320, 180).expect("Compositor::new_sized");
+        assert!(
+            comp.create_exportable_staging(4096).is_none(),
+            "sans extensions de memoire externe, le staging exportable doit etre refuse",
+        );
     }
 
     /// Un cran de padding en format Auto change la taille de rendu de la preview. `resized`
@@ -7193,6 +7354,44 @@ mod tests {
         assert_eq!(corner, [0, 255, 0]);
     }
 
+    /// Une piste d'images clés remplace la valeur fixe : `tint` est vert dans `values`, sa piste le
+    /// tient bleu jusqu'à 1,5 s. À 2 s de programme, soit 1 s dans la région, le shader lit bleu.
+    #[test]
+    fn an_animated_parameter_reaches_the_shader_at_its_keyframe_value() {
+        let mut effect = fx(TINT, "image");
+        effect["animate"] = serde_json::json!({"tint": [
+            {"atSec": 0.0, "value": [0.0, 0.0, 1.0, 1.0], "hold": true},
+            {"atSec": 1.5, "value": [0.0, 1.0, 0.0, 1.0]},
+        ]});
+        let Some(corner) = corner_under(serde_json::json!([effect])) else { return };
+        assert_eq!(corner, [0, 0, 255]);
+    }
+
+    /// L'image d'un effet arrive au shader : `image()` la rend en alpha droit, `ctx.image` dit sa
+    /// taille. Un fichier illisible ne casse rien : l'effet lit du transparent, et `ctx.image.w`
+    /// reste à 0.
+    #[test]
+    fn an_effect_reads_its_image() {
+        let dir = std::env::temp_dir().join(format!("fx-image-gpu-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("half-red.png");
+        image::RgbaImage::from_pixel(4, 2, image::Rgba([255, 0, 0, 128])).save(&file).unwrap();
+        let corner = |code: &str, image: &std::path::Path| {
+            let mut effect = fx(code, "image");
+            effect["image"] = serde_json::json!(image.to_str().unwrap());
+            corner_under(serde_json::json!([effect]))
+        };
+        const COLOUR: &str =
+            "fn effect(uv: vec2<f32>) -> vec4<f32> { let i = image(uv); return vec4<f32>(i.rgb, 1.0); }";
+        const FACTS: &str = "fn effect(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(image(uv).a, ctx.image.z / 8.0, ctx.image.w, 1.0); }";
+        // Rouge à moitié transparent : du rouge plein, un alpha de moitié, 4 sur 2 de côté.
+        let Some(colour) = corner(COLOUR, &file) else { return };
+        assert_eq!(colour, [255, 0, 0]);
+        assert_eq!(corner(FACTS, &file), Some([128, 64, 255]));
+        assert_eq!(corner(FACTS, &dir.join("absent.png")), Some([0, 0, 0]));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// La scène de ces tests masque le curseur (`cursor.show` faux) : rien n'est dessiné, mais un
     /// effet voit toujours la pointe et le clic de l'enregistrement (`effect_pointer`). Il peint
     /// `ctx.cursor.z` en rouge et `ctx.clicks[0].w` en vert : jaune, il a vu les deux.
@@ -7268,7 +7467,7 @@ mod tests {
             eprintln!("{w}x{h} : sans effet {base:.3} ms/frame");
             for reads in [1u32, 8, 32, 128, 512] {
                 let code = reads_effect(reads);
-                let report = crate::shader_fx::analyze(&code, &[]).expect("analyse").report;
+                let report = crate::shader_fx::analyze(&code, &[], false).expect("analyse").report;
                 let with = (0..3)
                     .map(|_| per_frame(w, h, serde_json::json!([fx(&code, "image")])))
                     .fold(f64::MAX, f64::min);
@@ -7385,6 +7584,20 @@ impl Compositor {
         unsafe {
             self.gpu.device.as_hal::<wgpu_hal::api::Vulkan, _, _>(|hal| {
                 let hal = hal?;
+                // LE `None` PROMIS PLUS HAUT DOIT ETRE TENU ICI, AVANT TOUT APPEL. Sans
+                // les deux extensions, `vkGetMemoryFdKHR` n'est pas charge : ash panique
+                // (« Unable to load get_memory_fd_khr ») dans un contexte qui ne deroule
+                // pas, et c'est tout le processus qui avorte au clic sur Exporter.
+                // Arrive sur un portable hybride AMD + NVIDIA : wgpu prend la NVIDIA,
+                // ouverte sans export dmabuf, tandis que `VaapiEncoder::open` reussit
+                // sur `renderD128`, l'AMD. Rendre `None` fait retomber l'export sur
+                // l'encodeur software, comme le prevoit `run_multi_inner`.
+                let enabled = hal.enabled_device_extensions();
+                if !enabled.contains(&ash::khr::external_memory_fd::NAME)
+                    || !enabled.contains(&ash::ext::external_memory_dma_buf::NAME)
+                {
+                    return None;
+                }
                 let dev = hal.raw_device().clone();
                 let phys = hal.raw_physical_device();
                 let instance = hal.shared_instance().raw_instance();
