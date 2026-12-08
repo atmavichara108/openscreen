@@ -104,6 +104,10 @@ export interface CliCaptionsRequest {
 	projectPath: string;
 	minWordsPerCaption: number;
 	maxWordsPerCaption: number;
+	/** Also write the cues to a subtitle file: the same entries the burn-in draws, timed on
+	 *  the exported programme. Absolute path; the extension and `subtitleFormat` agree. */
+	subtitleOutPath?: string;
+	subtitleFormat?: "srt" | "vtt";
 }
 
 export type CliRequest =
@@ -159,4 +163,8 @@ export interface CliDoneResult {
 	sources?: CliSourcesResult;
 	/** Captions: how many captions the transcript now shows. */
 	captionCount?: number;
+	/** Captions with `--srt`/`--vtt`: the subtitle file written beside that, and how many
+	 *  entries it holds. Same cues as the burn-in, timed on the exported programme. */
+	subtitlePath?: string;
+	subtitleEntries?: number;
 }

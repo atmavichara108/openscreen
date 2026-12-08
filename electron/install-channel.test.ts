@@ -105,14 +105,16 @@ describe("platformOwnsUpdates", () => {
 		}
 	});
 
-	// The distinction that matters: these cannot self-update either, but they should still be
-	// able to point the user at the release page. Collapsing the two predicates into one would
-	// silently remove the only update affordance a dev or unclassified build has.
+	// SHIP FORK (Корабль): `dev` — исключение из правила, см. PLATFORM_OWNED. Upstream-сборка
+	// не предлагает проверку обновлений, потому что единственный её исход в форке — ссылка
+	// на страницу релизов upstream.
 	it("is false for builds that merely cannot self-update", () => {
-		for (const channel of ["dev", "unknown"] as const) {
+		for (const channel of ["unknown"] as const) {
 			expect(ownsItsUpdates(channel)).toBe(false);
 			expect(platformOwnsUpdates(channel)).toBe(false);
 		}
+		expect(ownsItsUpdates("dev")).toBe(false);
+		expect(platformOwnsUpdates("dev")).toBe(true);
 	});
 
 	it("never claims both ownerships for the same channel", () => {
@@ -141,16 +143,7 @@ describe("platformOwnsUpdates", () => {
 // built in main.ts, which has no test file: this is the only place the matrix is checked.
 describe("offersUpdateCheck", () => {
 	const PACKAGE_MANAGED = ["store", "flatpak", "snap", "nix"] as const;
-	const SELF_MANAGED = [
-		"nsis",
-		"dmg",
-		"appimage",
-		"deb",
-		"rpm",
-		"pacman",
-		"dev",
-		"unknown",
-	] as const;
+	const SELF_MANAGED = ["nsis", "dmg", "appimage", "deb", "rpm", "pacman", "unknown"] as const;
 
 	it("offers nothing at all where a package manager owns the update", () => {
 		for (const channel of PACKAGE_MANAGED) {

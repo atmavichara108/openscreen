@@ -275,6 +275,31 @@ describe("parseCliArgs", () => {
 		).toMatchObject({ kind: "error" });
 	});
 
+	it("parses --srt and --vtt on captions, and refuses the combinations that would mislead", () => {
+		expect(parse(["captions", "demo.openscreen", "--srt", "out/demo.srt"])).toMatchObject({
+			kind: "captions",
+			subtitleOutPath: inCwd("out/demo.srt"),
+			subtitleFormat: "srt",
+		});
+		expect(parse(["captions", "demo.openscreen", "--vtt", "/tmp/demo.vtt"])).toMatchObject({
+			subtitleOutPath: "/tmp/demo.vtt",
+			subtitleFormat: "vtt",
+		});
+		// Both at once: one of the two would be silently dropped.
+		expect(
+			parse(["captions", "demo.openscreen", "--srt", "a.srt", "--vtt", "b.vtt"]),
+		).toMatchObject({ kind: "error", message: expect.stringContaining("mutually exclusive") });
+		// Flag and extension disagree: the player would read the file as the wrong format.
+		expect(parse(["captions", "demo.openscreen", "--srt", "a.vtt"])).toMatchObject({
+			kind: "error",
+			message: expect.stringContaining("must end in .srt"),
+		});
+		// A missing value is a parse error, not a silent "no subtitles".
+		expect(parse(["captions", "demo.openscreen", "--srt"])).toMatchObject({ kind: "error" });
+		// Unchanged default: no subtitle file unless asked.
+		expect(parse(["captions", "demo.openscreen"])).not.toHaveProperty("subtitleOutPath");
+	});
+
 	it("bounds caption word counts to what the editor's caption settings allow", () => {
 		expect(parse(["captions", "a.openscreen", "--max-words", "12"])).toMatchObject({
 			maxWordsPerCaption: 12,

@@ -66,6 +66,12 @@ const PLATFORM_OWNED: ReadonlySet<InstallChannel> = new Set<InstallChannel>([
 	"flatpak",
 	"snap",
 	"nix",
+	// SHIP FORK (Корабль): `dev` здесь — не про пакетный менеджер, а про то, что у форка
+	// нет своего канала обновлений вообще (getInstallChannel закреплён на "dev": upstream
+	// чужой, ставит сборку без корабельных правок — инцидент 07.12). Без этой строки
+	// «Проверить обновления» остаётся в меню, трее и HUD и открывает upstream-страницу
+	// релизов; замечание приёмки 08.12. Возврат к upstream-поведению — удалить строку.
+	"dev",
 ]);
 
 /** Pure decision table. Order matters: the platform-owned markers are checked FIRST because

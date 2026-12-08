@@ -91,6 +91,7 @@ Usage:
   openscreen pack <project.openscreen> --out <dir>   Copy project + media into one portable folder
   openscreen captions <project.openscreen>           Transcribe (on-device Whisper) and turn captions on
                      [--min-words <1-12>] [--max-words <1-12>]
+                     [--srt <file> | --vtt <file>]
   openscreen info <project.openscreen> [--json]      Inspect a project file
   openscreen mcp                                     Serve the agent tools over MCP on stdio
   openscreen help                                    Show this help
@@ -510,9 +511,30 @@ function parseCaptions(args: string[], cwd: string): CliCommand {
 	let minWordsPerCaption = 2;
 	let maxWordsPerCaption = 7;
 	let json = false;
+	// The same cues the burn-in draws, written to a file: `.srt` or `.vtt` picked by the
+	// flag (and cross-checked against the path's extension). Audio-only projects included —
+	// the transcript comes off the audio, so a project with no picture writes subtitles fine.
+	let subtitleOutPath: string | null = null;
+	let subtitleFormat: "srt" | "vtt" | null = null;
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
-		if (arg === "--min-words" || arg === "--max-words") {
+		if (arg === "--srt" || arg === "--vtt") {
+			const format = arg === "--srt" ? "srt" : "vtt";
+			const [value, next] = takeValue(args, i, arg);
+			if (subtitleOutPath !== null) {
+				throw new Error("--srt and --vtt are mutually exclusive: pick one subtitle file");
+			}
+			const resolved = resolvePath(value, cwd);
+			const extension = path.extname(resolved).toLowerCase().slice(1);
+			if (extension !== format) {
+				// Caught here rather than after a minutes-long transcription: the flag names the
+				// format, and a mismatched extension would write a file the player reads wrong.
+				throw new Error(`${arg} path must end in .${format}, got "${value}"`);
+			}
+			subtitleOutPath = resolved;
+			subtitleFormat = format;
+			i = next;
+		} else if (arg === "--min-words" || arg === "--max-words") {
 			const [value, next] = takeValue(args, i, arg);
 			const count = Number(value);
 			// The editor's caption settings clamp to the same range, so a larger value would
@@ -543,7 +565,14 @@ function parseCaptions(args: string[], cwd: string): CliCommand {
 	if (minWordsPerCaption > maxWordsPerCaption) {
 		throw new Error("--min-words cannot exceed --max-words");
 	}
-	return { kind: "captions", projectPath, minWordsPerCaption, maxWordsPerCaption, json };
+	return {
+		kind: "captions",
+		projectPath,
+		minWordsPerCaption,
+		maxWordsPerCaption,
+		json,
+		...(subtitleOutPath && subtitleFormat ? { subtitleOutPath, subtitleFormat } : {}),
+	};
 }
 
 function parseInfo(args: string[], cwd: string): CliCommand {

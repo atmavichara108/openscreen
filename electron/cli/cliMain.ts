@@ -6,8 +6,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
 import { app, BrowserWindow, ipcMain, Menu, net, session, systemPreferences } from "electron";
+import {
+	formatSubtitleFile,
+	subtitleCuesForExport,
+} from "../../src/lib/ai-edition/captions/subtitleFile";
+import type { AxcutDocument } from "../../src/lib/ai-edition/schema";
 import type { CliProgressEvent, CliSourcesResult } from "../../src/lib/cliContracts";
-import { renameWithRetry } from "../atomic-rename";
+import { renameWithRetry, writeFileReplacing } from "../atomic-rename";
 import { isDiagnosticModeEnabled } from "../diagnostics/main-log-file";
 import { getInstallChannel, ownsItsUpdates } from "../install-channel";
 import { getSelectedDesktopSource, registerIpcHandlers } from "../ipc/handlers";
@@ -559,6 +564,24 @@ export function runCli(command: CliCommand): void {
 					} finally {
 						await fs.rm(tmpPath, { force: true }).catch(() => undefined);
 					}
+					// --srt/--vtt: the same cues the burn-in draws, timed on the exported
+					// programme, taken from the project just written. Written after the project
+					// so a failed write cannot leave subtitles for captions that were not saved.
+					if (command.subtitleOutPath && command.subtitleFormat) {
+						const cues = subtitleCuesForExport(result.projectData as AxcutDocument);
+						if (cues.length === 0) {
+							throw new Error(
+								`Nothing to write to ${command.subtitleOutPath}: the captions have no words to show.`,
+							);
+						}
+						await fs.mkdir(path.dirname(command.subtitleOutPath), { recursive: true });
+						await writeFileReplacing(
+							command.subtitleOutPath,
+							Buffer.from(formatSubtitleFile(cues, command.subtitleFormat), "utf8"),
+						);
+						result.subtitlePath = command.subtitleOutPath;
+						result.subtitleEntries = cues.length;
+					}
 				}
 				// -o writes where no wrapper can redirect. stdout itself is fine --
 				// Chromium logs to stderr -- but a caller does not control what wraps
@@ -604,6 +627,11 @@ export function runCli(command: CliCommand): void {
 					output.info(
 						`Captions on: ${result.captionCount ?? 0} caption(s) from the transcript → ${result.projectPath}`,
 					);
+					if (result.subtitlePath) {
+						output.info(
+							`Subtitles: ${result.subtitleEntries ?? 0} ${command.subtitleFormat ?? ""} entr${result.subtitleEntries === 1 ? "y" : "ies"} → ${result.subtitlePath}`,
+						);
+					}
 				} else if (command.kind === "export") {
 					output.info(`Exported ${result.format ?? ""} → ${result.outputPath}`);
 				} else {
