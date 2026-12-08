@@ -746,6 +746,13 @@ fn run<W: Write>(
     config: RunConfig,
 ) -> i32 {
     let constants = shim::constants();
+    // Unconditional heartbeat: proves the helper reached its run loop AND that this build
+    // carries the ungated diagnostic (the very question both sides could not answer from the
+    // log — инцидент 08.12).
+    let _ = emitter.emit_info(&Event::Debug {
+        code: "run-started".to_owned(),
+        data: json_map([("helper", "openscreen-pipewire-helper".into())]),
+    });
     // Held for the whole loop: dropping it stops and joins the PipeWire thread.
     let mut session: Option<shim::Session> = None;
     let mut portal_stream: Option<StreamInfo> = None;
