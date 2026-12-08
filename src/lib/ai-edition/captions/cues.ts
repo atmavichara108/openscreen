@@ -34,6 +34,7 @@ import {
 	type TranscriptPlacement,
 } from "../timeline/aggregated-transcript";
 import { removedRawSpans } from "../timeline/programme-time";
+import { punctuateCaptionLines } from "./punctuation";
 import {
 	type CaptionAnchorV,
 	type CaptionSettings,
@@ -116,7 +117,10 @@ export function captionLinesForAsset(
 	// caption generator ran before writing annotations, kept because the artefact
 	// is in the transcript, not in how it used to be stored.
 	const polish = (lines: CaptionSegment[]) =>
-		finalizeCaptionSegmentsForPlayback(dedupeAdjacentCaptionRepeats(lines));
+		// P1-4: after the layout, never before it — line breaks are chosen on the words and
+		// their pauses, and punctuation added earlier would attend those decisions. Timings are
+		// untouched: only each line's text changes shape.
+		punctuateCaptionLines(finalizeCaptionSegmentsForPlayback(dedupeAdjacentCaptionRepeats(lines)));
 
 	const stream =
 		settings.language === null

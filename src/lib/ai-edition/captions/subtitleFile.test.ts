@@ -86,8 +86,8 @@ function doc(overrides: Partial<AxcutDocument> = {}): AxcutDocument {
 describe("subtitleCuesForExport", () => {
 	it("gives the burnt-in lines, whether or not the captions are on", () => {
 		expect(subtitleCuesForExport(doc())).toEqual([
-			{ startSec: 0, endSec: 2, text: "hello there friend" },
-			{ startSec: 4, endSec: 6, text: "goodbye now" },
+			{ startSec: 0, endSec: 2, text: "Hello there friend." },
+			{ startSec: 4, endSec: 6, text: "Goodbye now." },
 		]);
 	});
 
@@ -123,7 +123,7 @@ describe("subtitleCuesForExport", () => {
 			},
 		});
 		const cues = subtitleCuesForExport(edited);
-		expect(cues[0]).toEqual({ startSec: 0, endSec: 2, text: "hello there friend" });
+		expect(cues[0]).toEqual({ startSec: 0, endSec: 2, text: "Hello there friend." });
 		// 4 s on the ruler is 3 s of export after the 1 s cut; its 2 s at 2× last 1 s.
 		expect(cues[1].startSec).toBeCloseTo(3, 6);
 		expect(cues[1].endSec).toBeCloseTo(4, 6);
@@ -147,7 +147,7 @@ describe("subtitleCuesForExport", () => {
 				],
 			},
 		});
-		expect(subtitleCuesForExport(cut).map((c) => c.text)).toEqual(["hello there friend"]);
+		expect(subtitleCuesForExport(cut).map((c) => c.text)).toEqual(["Hello there friend."]);
 	});
 
 	it("drops a line on the cut tail of the last clip, which the film ends before", () => {
@@ -170,7 +170,7 @@ describe("subtitleCuesForExport", () => {
 		});
 		// The film lasts 3.5 s: "goodbye now", at 4 to 6 s, is not in it.
 		expect(subtitleCuesForExport(tail)).toEqual([
-			{ startSec: 0, endSec: 2, text: "hello there friend" },
+			{ startSec: 0, endSec: 2, text: "Hello there friend." },
 		]);
 	});
 
@@ -189,14 +189,14 @@ describe("subtitleCuesForExport", () => {
 			{ language: "fr" },
 		);
 		// Omitted: what the captions show.
-		expect(subtitleCuesForExport(translated).map((c) => c.text)).toEqual(["salut", "adieu"]);
+		expect(subtitleCuesForExport(translated).map((c) => c.text)).toEqual(["Salut.", "Adieu."]);
 		expect(subtitleCuesForExport(translated, null).map((c) => c.text)).toEqual([
-			"hello there friend",
-			"goodbye now",
+			"Hello there friend.",
+			"Goodbye now.",
 		]);
 		expect(subtitleCuesForExport(doc(), "fr").map((c) => c.text)).toEqual([
-			"hello there friend",
-			"goodbye now",
+			"Hello there friend.",
+			"Goodbye now.",
 		]);
 	});
 });

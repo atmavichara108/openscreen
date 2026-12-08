@@ -409,7 +409,7 @@ describe("deriveCaptionCues", () => {
 	it("derives cues from the transcript with no stored caption data", () => {
 		const cues = deriveCaptionCues(doc(), { ...ON, minWordsPerLine: 2, maxWordsPerLine: 3 }, {});
 		expect(cues.length).toBeGreaterThan(0);
-		expect(cues.map((c) => c.text).join(" ")).toContain("hello there");
+		expect(cues.map((c) => c.text).join(" ")).toContain("Hello there");
 		// Timings come from the words, in ms on the ruler.
 		expect(cues[0].startMs).toBe(0);
 	});
@@ -438,7 +438,7 @@ describe("deriveCaptionCues", () => {
 		// The first two seconds of speech are cut away by the clip in-point; what
 		// survives starts at 4s in the source, i.e. 0s on the ruler.
 		expect(cues).toHaveLength(1);
-		expect(cues[0]).toMatchObject({ startMs: 0, text: "goodbye now" });
+		expect(cues[0]).toMatchObject({ startMs: 0, text: "Goodbye now." });
 	});
 
 	it("drops cues whose source range no clip plays", () => {
@@ -474,9 +474,9 @@ describe("deriveCaptionCues", () => {
 		};
 		const cues = deriveCaptionCues(doc(), { ...ON, language: "fr" }, translations);
 		const text = cues.map((c) => c.text).join(" | ");
-		expect(text).toContain("bonjour");
+		expect(text).toContain("Bonjour");
 		// seg_2 has no translation, so its original words still play.
-		expect(text).toContain("goodbye");
+		expect(text).toContain("Goodbye");
 	});
 
 	it("keeps the translated line inside its own unit's span", () => {
@@ -693,7 +693,8 @@ describe("translated caption layout", () => {
 			expect(cue.text.split(" ").length).toBeGreaterThan(1);
 			expect(cue.text.split(" ").length).toBeLessThanOrEqual(4);
 		}
-		expect(cues.map((c) => c.text).join(" ")).toBe("Welcome to OpenScreen the screen capture app");
+		// P1-4: the lines now read as a sentence, so the words carry a capital and a full stop.
+		expect(cues.map((c) => c.text).join(" ")).toBe("Welcome to OpenScreen the screen capture app.");
 	});
 
 	it("lays the original out the same way, so switching language only swaps text", () => {
@@ -725,7 +726,7 @@ describe("translated caption layout", () => {
 	it("falls back to the original words for a unit with no translation", () => {
 		const cues = deriveCaptionCues(wordPerSegmentDoc(), { ...ON, language: "nope" }, {});
 		expect(cues.map((c) => c.text).join(" ")).toBe(
-			"Bienvenue dans OpenScreen le logiciel de capture",
+			"Bienvenue dans OpenScreen le logiciel de capture.",
 		);
 	});
 });
@@ -744,7 +745,7 @@ describe("captions over an inserted word", () => {
 	});
 
 	it("gives the inserted word a line of its own, over the clip that plays it", () => {
-		const wait = deriveCaptionCues(inserted(), ON, {}).find((c) => c.text === "wait");
+		const wait = deriveCaptionCues(inserted(), ON, {}).find((c) => c.text === "Wait.");
 		expect(wait?.startMs).toBe(2000);
 		expect(wait?.endMs).toBeCloseTo(2000 + GEN_MS, 0);
 	});

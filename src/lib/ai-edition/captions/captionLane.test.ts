@@ -116,8 +116,8 @@ describe("captionLane", () => {
 	});
 
 	it("reads the chosen lane's own words", () => {
-		expect(texts(doc(), "recording")).toContain("filmed words");
-		expect(texts(doc(), "voiceover")).toContain("narrated words");
+		expect(texts(doc(), "recording")).toContain("Filmed words.");
+		expect(texts(doc(), "voiceover")).toContain("Narrated words.");
 	});
 
 	it("leaves the recording lane's cues untouched by the change", () => {
@@ -132,7 +132,7 @@ describe("captionLane", () => {
 		// the recording's.
 		const orphaned = doc({ audioTracks: [] });
 		expect(resolveCaptionLane(orphaned, on("voiceover"))).toBe("recording");
-		expect(texts(orphaned, "voiceover")).toContain("filmed words");
+		expect(texts(orphaned, "voiceover")).toContain("Filmed words.");
 		// And it is not a blanket fallback: with a take present the choice stands.
 		expect(resolveCaptionLane(doc(), on("voiceover"))).toBe("voiceover");
 	});
@@ -141,7 +141,7 @@ describe("captionLane", () => {
 		const corrected = doc({
 			transcripts: [words("rec", ["filmed", "words"]), words("aud", ["Kubernetes", "words"])],
 		});
-		expect(texts(corrected, "voiceover")).toContain("Kubernetes words");
+		expect(texts(corrected, "voiceover")).toContain("Kubernetes words.");
 	});
 });
 

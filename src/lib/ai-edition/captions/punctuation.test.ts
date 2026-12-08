@@ -22,6 +22,14 @@ describe("punctuateCaptionLine", () => {
 		expect(punctuateCaptionLine(punctuateCaptionLine("давай еще раз"))).toBe("Давай еще раз.");
 	});
 
+	it("does not stack a full stop on a comma the transcript already had", () => {
+		// Seen in a live run: "доделать работу над шуфтитрами,." — the word ended with a comma
+		// and the closing mark was appended after it.
+		expect(punctuateCaptionLine("доделать работу над шуфтитрами,")).toBe(
+			"Доделать работу над шуфтитрами.",
+		);
+	});
+
 	it("ignores an empty line instead of writing a lone full stop", () => {
 		expect(punctuateCaptionLine("   ")).toBe("");
 	});
@@ -43,5 +51,28 @@ describe("punctuateCaptionLines", () => {
 			[2, 3.5],
 		]);
 		expect(out.map((l) => l.text)).toEqual(["Давай еще раз.", "Что это было?"]);
+	});
+
+	it("keeps a sentence whole when the layout breaks it across two lines", () => {
+		// The line break is a word count, not a full stop: closing the first line here is how
+		// the first version wrote "Welcome to OpenScreen the." in the middle of a sentence.
+		const lines = [
+			{ startSec: 0, endSec: 1.2, text: "welcome to openscreen the" },
+			{ startSec: 1.25, endSec: 2.4, text: "screen capture app" },
+		];
+		const out = punctuateCaptionLines(lines);
+		expect(out.map((l) => l.text)).toEqual(["Welcome to openscreen the", "screen capture app."]);
+	});
+
+	it("closes a sentence at the pause, and asks the question with the sentence's opener", () => {
+		const lines = [
+			{ startSec: 0, endSec: 1, text: "что это было" },
+			{ startSec: 1.05, endSec: 2, text: "и почему так" },
+			{ startSec: 3, endSec: 4, text: "ладно" },
+		];
+		const out = punctuateCaptionLines(lines);
+		// The question spans two lines: only its closing line carries the mark, and the mark is
+		// the one its opening word asked for.
+		expect(out.map((l) => l.text)).toEqual(["Что это было", "и почему так?", "Ладно."]);
 	});
 });
