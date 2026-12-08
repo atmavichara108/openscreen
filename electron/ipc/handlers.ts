@@ -759,6 +759,10 @@ export interface RecordingPrefs {
 	hideDesktopIcons: boolean;
 	/** Whether a fresh take gets automatic zooms on import. Persisted; defaults on. */
 	autoZoomEnabled: boolean;
+	/** Screen-recording frame rate to aim for. 60 needs the frame budget of every rung of the
+	 *  encoder ladder; on a machine that cannot hold it, 30 is the honest ceiling (4K on this
+	 *  host costs ~23.6 ms a frame, so 30 fits where 60 does not — инцидент 08.12). */
+	frameRate: 60 | 30 | 24;
 }
 const defaultRecordingPrefs: RecordingPrefs = {
 	micEnabled: false,
@@ -772,6 +776,7 @@ const defaultRecordingPrefs: RecordingPrefs = {
 	cursorCaptureMode: "editable-overlay",
 	hideDesktopIcons: false,
 	autoZoomEnabled: true,
+	frameRate: 60,
 };
 
 // Cached source from the user's pick. Used by setDisplayMediaRequestHandler in main.ts for cursor-free capture.

@@ -24,6 +24,8 @@ const defaults: RecordingPrefs = {
 	cursorCaptureMode: "editable-overlay",
 	hideDesktopIcons: false,
 	autoZoomEnabled: true,
+	// Screen frame rate to aim for; 60 unless the user steps down (инцидент 08.12).
+	frameRate: 60,
 };
 let dir: string;
 beforeEach(() => {

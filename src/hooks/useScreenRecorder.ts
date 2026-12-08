@@ -34,6 +34,7 @@ import {
 import { webcamDeviceIdentityFrom } from "./webcamDeviceIdentity";
 import { webcamRecorderOptions as cameraRecorderOptions } from "./webcamRecorderOptions";
 
+/** The default the target falls back to; the user's choice lives in the recording prefs. */
 const TARGET_FRAME_RATE = 60;
 const MIN_FRAME_RATE = 30;
 const TARGET_WIDTH = 3840;
@@ -320,6 +321,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const [softwareEncoderFallbackNoticeVisible, setSoftwareEncoderFallbackNoticeVisible] =
 		useState(false);
 	const [recordingPrefsLoaded, setRecordingPrefsLoaded] = useState(false);
+	// Aimed-for screen frame rate. Kept in a ref as well because the capture request is built
+	// inside callbacks that must not close over a stale render (инцидент 08.12: 60 was hard-coded,
+	// so nobody could step down to a rate the machine can actually hold).
+	const targetFrameRateRef = useRef<number>(TARGET_FRAME_RATE);
 
 	// Seed from the main-process recording-prefs SSOT on mount, so choices
 	// made in the editor's Rec-mode stage (a different renderer window) carry
@@ -344,6 +349,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			camQuality?: WebcamQualityId | null;
 			systemAudioEnabled: boolean;
 			cursorCaptureMode: CursorCaptureMode;
+			frameRate?: 60 | 30 | 24;
 		}) => {
 			if (cancelled) return;
 			// Not applied where a take cannot record the microphone (#700): it would ask
@@ -375,6 +381,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				}
 			}
 			setWebcamQuality(webcamQualityFrom(prefs.camQuality));
+			const rate = prefs.frameRate === 30 || prefs.frameRate === 24 ? prefs.frameRate : 60;
+			targetFrameRateRef.current = rate;
 			setSystemAudioEnabled(prefs.systemAudioEnabled);
 			setCursorCaptureMode(prefs.cursorCaptureMode);
 			setRecordingPrefsLoaded(true);
@@ -1067,11 +1075,11 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					result.durationMs > 0
 				) {
 					const achieved = (result.frames * 1000) / result.durationMs;
-					if (achieved < TARGET_FRAME_RATE * 0.9) {
+					if (achieved < targetFrameRateRef.current * 0.9) {
 						toast.warning(
 							t("recording.frameRateFellShort", {
 								achieved: Math.round(achieved),
-								target: TARGET_FRAME_RATE,
+								target: targetFrameRateRef.current,
 							}),
 						);
 					}
@@ -1370,7 +1378,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					...(windowHandle ? { windowHandle } : {}),
 				},
 				video: {
-					fps: TARGET_FRAME_RATE,
+					fps: targetFrameRateRef.current,
 					width: TARGET_WIDTH,
 					height: TARGET_HEIGHT,
 				},
@@ -1533,7 +1541,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					...(windowId ? { windowId } : {}),
 				},
 				video: {
-					fps: TARGET_FRAME_RATE,
+					fps: targetFrameRateRef.current,
 					width: TARGET_WIDTH,
 					height: TARGET_HEIGHT,
 					// No bitrate, as on Linux: TARGET_WIDTH/HEIGHT are the 4K ceiling,
@@ -1663,7 +1671,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			// has negotiated it, and the user may well have picked a single window.
 			// Sending computeBitrate() of the ceiling asked for 76.5 Mbit/s for a
 			// 1080p capture. The helper derives it from the size it actually got.
-			fps: TARGET_FRAME_RATE,
+			fps: targetFrameRateRef.current,
 		},
 		audio: {
 			system: { enabled: systemAudioEnabled },

@@ -30,6 +30,8 @@ export interface RecordingPreferences {
 	 * behaviour it gates has been on for every such installation.
 	 */
 	autoZoomEnabled: boolean;
+	/** Screen frame rate to aim for. Absent from older files, read as 60. */
+	frameRate: 60 | 30 | 24;
 }
 
 export const DEFAULT_RECORDING_PREFERENCES: RecordingPreferences = {
@@ -44,6 +46,7 @@ export const DEFAULT_RECORDING_PREFERENCES: RecordingPreferences = {
 	cursorCaptureMode: "editable-overlay",
 	hideDesktopIcons: false,
 	autoZoomEnabled: true,
+	frameRate: 60,
 };
 
 export interface RecordingSourceDescriptor {
@@ -123,6 +126,12 @@ function parseRecording(raw: RawSettings): RecordingPreferences {
 				: DEFAULT_RECORDING_PREFERENCES.cursorCaptureMode,
 		hideDesktopIcons: bool(raw.hideDesktopIcons, DEFAULT_RECORDING_PREFERENCES.hideDesktopIcons),
 		autoZoomEnabled: bool(raw.autoZoomEnabled, DEFAULT_RECORDING_PREFERENCES.autoZoomEnabled),
+		// Only the three rates the capture path actually aims for; anything else falls back
+		// rather than being handed to the helper as a rate it cannot hold.
+		frameRate:
+			raw.frameRate === 30 || raw.frameRate === 24
+				? raw.frameRate
+				: DEFAULT_RECORDING_PREFERENCES.frameRate,
 	};
 }
 
