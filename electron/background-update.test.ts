@@ -13,7 +13,12 @@ describe("background update policy", () => {
 		expect(shouldStartBackgroundUpdateTimer({ isPackaged: false, ownsItsUpdates: true })).toBe(
 			false,
 		);
-		expect(shouldStartBackgroundUpdateTimer({ isPackaged: true, ownsItsUpdates: true })).toBe(true);
+		// SHIP FORK (Корабль): фоновой самообновлятор выключен целиком — сборка
+		// форка обновляется пакетом, upstream-кнопка «2.4» снимает правки форка
+		// (инцидент 07.12). См. getInstallChannel() в install-channel.ts.
+		expect(shouldStartBackgroundUpdateTimer({ isPackaged: true, ownsItsUpdates: true })).toBe(
+			false,
+		);
 	});
 
 	it("does not call quitAndInstall until Restart Now returns 0", async () => {

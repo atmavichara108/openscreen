@@ -130,12 +130,19 @@ export function offersUpdateCheck(
 }
 
 /** Memoized: `probeInstall()` touches the filesystem, and the answer cannot change while the
- *  process lives. Lives here rather than in main.ts so the diagnostic handler can ask too. */
-let cachedChannel: InstallChannel | null = null;
-
+ *  process lives. Lives here rather than in main.ts so the diagnostic handler can ask too.
+ *
+ *  SHIP FORK (Корабль), хардкод: сборка форка обновляется пакетом (deb/pacman), не
+ *  через себя — иначе обновлятор уводит на upstream-сборку, которая снимает
+ *  корабельные правки (инцидент 07.12, кнопка «2.4» в HUD). Канал «dev» гасит все
+ *  поверхности обновлений сразу: меню, трей, HUD и IPC задают один вопрос через
+ *  getInstallChannel() (см. canOfferUpdateCheck / channelAllowsUpdateCheck).
+ *  env-флаг отклонён: он теряется при установке .deb, а форку самообновление не
+ *  нужно в принципе — upstream в любом случае чужой. `classifyInstall`, `probeInstall`
+ *  и кэш оставлены: их пиннит install-channel.test.ts, а решение форка можно откатить
+ *  одной правкой этой функции. */
 export function getInstallChannel(): InstallChannel {
-	if (cachedChannel === null) cachedChannel = classifyInstall(probeInstall());
-	return cachedChannel;
+	return "dev";
 }
 
 export function probeInstall(): InstallProbe {

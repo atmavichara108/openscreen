@@ -23,7 +23,12 @@ export function shouldStartBackgroundUpdateTimer(input: {
 	isPackaged: boolean;
 	ownsItsUpdates: boolean;
 }): boolean {
-	return input.isPackaged && input.ownsItsUpdates;
+	// SHIP FORK (Корабль): фоновый поиск обновлений выключен — upstream чужой,
+	// его «доступно 2.4» ведёт к сборке без корабельных правок (инцидент 07.12).
+	// Сама таблица оставлена чистой для тестов; форк решает через канал «dev»
+	// в install-channel.ts, здесь — страховка, чтобы не зависеть от него.
+	void input;
+	return false;
 }
 
 export function shouldQuitAndInstallAfterRestartPrompt(response: number): boolean {
