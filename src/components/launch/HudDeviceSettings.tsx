@@ -31,6 +31,9 @@ export interface HudDeviceSettingsLabels {
 	cameraQualityOptions: Record<WebcamQualityId, string>;
 	/** "Frame rate" — the heading over the 60/30/24 choice. */
 	frameRate: string;
+	/** "Size" — the heading over the 1080p/1440p/4K/native choice. */
+	size: string;
+	sizeOptions: Record<string, string>;
 }
 
 /** Segmented input-level bar, driven by the live analyser. */
@@ -106,6 +109,8 @@ export const HudDeviceSettings = memo(function HudDeviceSettings({
 	onSelectCameraQuality,
 	targetFrameRate,
 	onSelectFrameRate,
+	outputHeight,
+	onSelectOutputHeight,
 	onSelectMic,
 	onSelectCamera,
 	onCheckForUpdates,
@@ -132,6 +137,9 @@ export const HudDeviceSettings = memo(function HudDeviceSettings({
 	 *  file stops claiming a rate it never reached (инцидент 08.12). */
 	targetFrameRate: number;
 	onSelectFrameRate: (rate: 60 | 30 | 24) => void;
+	/** Height written to the file (0 = the capture's own size). */
+	outputHeight: number;
+	onSelectOutputHeight: (height: 0 | 1080 | 1440 | 2160) => void;
 	onSelectMic: (device: MicrophoneDevice) => void;
 	onSelectCamera: (device: CameraDevice) => void;
 	onCheckForUpdates: () => void;
@@ -289,6 +297,28 @@ export const HudDeviceSettings = memo(function HudDeviceSettings({
 									style={{ flex: 1, justifyContent: "center" }}
 								>
 									<span>{rate}</span>
+									{isActive ? <Check size={11} className="text-white/85" /> : null}
+								</button>
+							);
+						})}
+					</div>
+
+					<div className={styles.hudMenuSectionLabel}>{labels.size}</div>
+					<div style={{ display: "flex", gap: 6, padding: "0 10px 8px", flexWrap: "wrap" }}>
+						{([1080, 1440, 2160, 0] as const).map((height) => {
+							const isActive = outputHeight === height;
+							return (
+								<button
+									key={height}
+									type="button"
+									role="menuitemradio"
+									aria-checked={isActive}
+									data-testid={`output-size-${height}`}
+									onClick={() => onSelectOutputHeight(height)}
+									className={`${styles.languageMenuItem} ${isActive ? styles.languageMenuItemActive : ""}`}
+									style={{ flex: "1 1 40%", justifyContent: "center" }}
+								>
+									<span>{labels.sizeOptions[String(height)]}</span>
 									{isActive ? <Check size={11} className="text-white/85" /> : null}
 								</button>
 							);

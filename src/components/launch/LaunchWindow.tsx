@@ -147,6 +147,8 @@ export function LaunchWindow() {
 		setWebcamQuality,
 		targetFrameRate,
 		setTargetFrameRate,
+		outputHeight,
+		setOutputHeight,
 		webcamDeviceName,
 		setWebcamDeviceName,
 		cursorCaptureMode,
@@ -1074,6 +1076,14 @@ export function LaunchWindow() {
 		[controlsLocked, persistRecordingPrefs, setWebcamQuality],
 	);
 
+	const handleSelectOutputHeight = useCallback(
+		(height: 0 | 1080 | 1440 | 2160) => {
+			if (controlsLocked) return;
+			setOutputHeight(height);
+		},
+		[controlsLocked, setOutputHeight],
+	);
+
 	const handleSelectFrameRate = useCallback(
 		(rate: 60 | 30 | 24) => {
 			// Same guard as every other control: the gear is disabled mid-take, but a panel
@@ -1230,6 +1240,13 @@ export function LaunchWindow() {
 			checkingForUpdates: t("deviceSettings.checkingForUpdates"),
 			cameraQuality: t("webcam.quality"),
 			frameRate: t("deviceSettings.frameRate"),
+			size: t("deviceSettings.size"),
+			sizeOptions: {
+				"1080": t("deviceSettings.size1080"),
+				"1440": t("deviceSettings.size1440"),
+				"2160": t("deviceSettings.size2160"),
+				"0": t("deviceSettings.sizeNative"),
+			},
 			cameraQualityOptions: {
 				"1080p": t("webcam.quality1080p"),
 				"1440p": t("webcam.quality1440p"),
@@ -1483,6 +1500,8 @@ export function LaunchWindow() {
 								onSelectCameraQuality={handleSelectCameraQuality}
 								targetFrameRate={targetFrameRate}
 								onSelectFrameRate={handleSelectFrameRate}
+								outputHeight={outputHeight}
+								onSelectOutputHeight={handleSelectOutputHeight}
 								onSelectMic={handleSelectMicDevice}
 								onSelectCamera={handleSelectCameraDevice}
 								onCheckForUpdates={handleCheckForUpdates}

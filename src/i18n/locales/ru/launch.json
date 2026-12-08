@@ -105,7 +105,12 @@
 		"about": "О программе",
 		"version": "Версия {{version}}",
 		"checkingForUpdates": "Проверка…",
-		"frameRate": "Частота кадров"
+		"frameRate": "Частота кадров",
+		"size": "Размер",
+		"size1080": "1080p",
+		"size1440": "1440p",
+		"size2160": "4K",
+		"sizeNative": "Как в записи"
 	},
 	"permissions": {
 		"title": "OpenScreen нужны некоторые разрешения",

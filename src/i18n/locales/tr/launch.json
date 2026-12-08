@@ -105,7 +105,12 @@
 		"about": "Hakkında",
 		"version": "Sürüm {{version}}",
 		"checkingForUpdates": "Denetleniyor…",
-		"frameRate": "Frame rate"
+		"frameRate": "Frame rate",
+		"size": "Size",
+		"size1080": "1080p",
+		"size1440": "1440p",
+		"size2160": "4K",
+		"sizeNative": "Match capture"
 	},
 	"permissions": {
 		"title": "OpenScreen'in birkaç izne ihtiyacı var",

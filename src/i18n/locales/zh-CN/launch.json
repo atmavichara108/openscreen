@@ -105,7 +105,12 @@
 		"about": "关于",
 		"version": "版本 {{version}}",
 		"checkingForUpdates": "正在检查…",
-		"frameRate": "Frame rate"
+		"frameRate": "Frame rate",
+		"size": "Size",
+		"size1080": "1080p",
+		"size1440": "1440p",
+		"size2160": "4K",
+		"sizeNative": "Match capture"
 	},
 	"permissions": {
 		"title": "OpenScreen 需要一些权限",

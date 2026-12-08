@@ -105,7 +105,12 @@
 		"about": "Informacje",
 		"version": "Wersja {{version}}",
 		"checkingForUpdates": "Sprawdzanie…",
-		"frameRate": "Frame rate"
+		"frameRate": "Frame rate",
+		"size": "Size",
+		"size1080": "1080p",
+		"size1440": "1440p",
+		"size2160": "4K",
+		"sizeNative": "Match capture"
 	},
 	"permissions": {
 		"title": "OpenScreen potrzebuje kilku uprawnień",
