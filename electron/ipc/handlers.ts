@@ -4593,7 +4593,10 @@ export function registerIpcHandlers(
 	// file already at that path.
 	ipcMain.handle(
 		"captions:export-subtitles",
-		async (_event, payload: { srt?: string; vtt?: string; defaultName?: string }) => {
+		async (
+			_event,
+			payload: { srt?: string; vtt?: string; defaultName?: string; defaultDir?: string },
+		) => {
 			try {
 				const srt = typeof payload?.srt === "string" ? payload.srt : "";
 				const vtt = typeof payload?.vtt === "string" ? payload.vtt : "";
@@ -4602,9 +4605,20 @@ export function registerIpcHandlers(
 					typeof payload?.defaultName === "string" && payload.defaultName.trim().length > 0
 						? payload.defaultName.trim()
 						: "captions";
+				// Beside the project's own media when the renderer says where that is (the
+				// recording's folder), else Downloads. Лабы замечание 08.12: с папкой из прошлого
+				// экспорта единственным указателем оставалась строка «сохранено в …».
+				let defaultDir = app.getPath("downloads");
+				if (typeof payload?.defaultDir === "string" && path.isAbsolute(payload.defaultDir)) {
+					try {
+						if ((await fs.stat(payload.defaultDir)).isDirectory()) defaultDir = payload.defaultDir;
+					} catch {
+						// Gone or unreadable: Downloads is the honest fallback.
+					}
+				}
 				const { canceled, filePath } = await dialog.showSaveDialog({
 					title: mainT("dialogs", "fileDialogs.saveSubtitles") ?? "Save subtitles",
-					defaultPath: path.join(app.getPath("downloads"), `${name}.srt`),
+					defaultPath: path.join(defaultDir, `${name}.srt`),
 					filters: [
 						{
 							name: mainT("dialogs", "fileDialogs.subripSubtitles") ?? "SubRip subtitles",

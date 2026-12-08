@@ -401,7 +401,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	writeExportToPath: (videoData: ArrayBuffer, filePath: string) => {
 		return ipcRenderer.invoke("write-export-to-path", videoData, filePath);
 	},
-	exportSubtitleFile: (payload: { srt: string; vtt: string; defaultName: string }) => {
+	exportSubtitleFile: (payload: {
+		srt: string;
+		vtt: string;
+		defaultName: string;
+		defaultDir?: string;
+	}) => {
 		return ipcRenderer.invoke("captions:export-subtitles", payload);
 	},
 	openVideoFilePicker: () => {

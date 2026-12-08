@@ -196,10 +196,18 @@ export function CaptionsPane({ onClose }: { onClose?: () => void } = {}) {
 		setSubtitleExportError(null);
 		setSubtitleExportPath(null);
 		try {
+			// Where the recording lives, so the dialog opens beside the video rather than in
+			// whatever folder the last export used (Лабы замечание 08.12).
+			const mediaPath = doc.assets.find((a) => a.id === doc.project.primaryAssetId)?.originalPath;
+			const defaultDir =
+				typeof mediaPath === "string" && mediaPath.includes("/")
+					? mediaPath.slice(0, mediaPath.lastIndexOf("/"))
+					: undefined;
 			const result = await window.electronAPI?.exportSubtitleFile?.({
 				srt: formatSubtitleFile(cuesForFile, "srt"),
 				vtt: formatSubtitleFile(cuesForFile, "vtt"),
 				defaultName: "captions",
+				...(defaultDir ? { defaultDir } : {}),
 			});
 			if (result?.success && result.path) setSubtitleExportPath(result.path);
 			else if (result?.message) setSubtitleExportError(result.message);
