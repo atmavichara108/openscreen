@@ -306,6 +306,9 @@ impl Capture {
         path: &Path,
         width: i32,
         height: i32,
+        // The size written to the file, which is the source size unless the app asked for a
+        // smaller output; swscale resamples in that case (see `VideoParams`).
+        out: (i32, i32),
         fps: i32,
         // `None` derives one from the negotiated size, which is almost always
         // what the caller wants — see `default_bitrate`.
@@ -349,7 +352,14 @@ impl Capture {
                 // alongside it below.
                 let encoder = unsafe {
                     VideoEncoder::open_importing(
-                        VideoParams { width, height, fps, bitrate },
+                        VideoParams {
+                            width,
+                            height,
+                            out_width: out.0,
+                            out_height: out.1,
+                            fps,
+                            bitrate,
+                        },
                         importer.device(),
                         importer.output_frames_ctx(),
                     )?
@@ -358,7 +368,14 @@ impl Capture {
             }
             None => {
                 let encoder = VideoEncoder::open(
-                    VideoParams { width, height, fps, bitrate },
+                    VideoParams {
+                            width,
+                            height,
+                            out_width: out.0,
+                            out_height: out.1,
+                            fps,
+                            bitrate,
+                        },
                     forced,
                     |backend, error| rejected.push(format!("{}: {error}", backend.as_str())),
                 )?;

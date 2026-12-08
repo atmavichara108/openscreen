@@ -62,6 +62,9 @@ const DEFAULT_FPS: i32 = 30;
 #[serde(rename_all = "camelCase", default)]
 struct VideoRequest {
     fps: Option<i32>,
+    /// Output height to write, if the app asked for a smaller frame than the source (a 1080p
+    /// preset on a 4K panel). Width follows the aspect ratio, rounded to even.
+    max_height: Option<i32>,
     bitrate: Option<i64>,
 }
 
@@ -157,6 +160,25 @@ impl Request {
             Some(other) => Err(format!(
                 "cursorMode must be one of metadata, embedded, hidden — got {other:?}"
             )),
+        }
+    }
+
+    /// The written frame's size for a source of `width`x`height`: the source itself unless a
+    /// `maxHeight` asked for less, in which case the aspect ratio is kept and both sides are
+    /// rounded down to even (the encoders reject odd dimensions).
+    fn output_size(&self, width: i32, height: i32) -> (i32, i32) {
+        let limit = self
+            .video
+            .as_ref()
+            .and_then(|video| video.max_height)
+            .filter(|height| *height >= 120 && *height <= 4320);
+        match limit {
+            Some(limit) if limit < height => {
+                let scaled_width =
+                    ((width as i64 * limit as i64) / height.max(1) as i64).max(2) as i32;
+                ((scaled_width & !1), (limit & !1))
+            }
+            _ => (width & !1, height & !1),
         }
     }
 
@@ -362,6 +384,11 @@ fn main() {
     }
 
     let session = RunConfig {
+        max_height: request
+            .video
+            .as_ref()
+            .and_then(|video| video.max_height)
+            .filter(|height| *height >= 120 && *height <= 4320),
         tick,
         sample_interval,
         output_path,
@@ -377,6 +404,8 @@ fn main() {
 }
 
 struct RunConfig {
+    /// Output height asked for by the app (see `Request::output_size`); None keeps the source.
+    max_height: Option<i32>,
     /// How often the loop wakes when nothing arrives.
     tick: Duration,
     /// Minimum spacing between cursor samples on stdout.
@@ -1022,6 +1051,9 @@ fn run<W: Write>(
                                 path,
                                 width,
                                 height,
+                                // A preset smaller than the source is resampled in the converter;
+                                // this is the branch this host actually runs (portal stream).
+                                crate::output_size(config.max_height, width, height),
                                 config.fps,
                                 config.bitrate,
                                 config.forced_encoder,
@@ -1732,6 +1764,19 @@ fn data_type_name(constants: &shim::Constants, data_type: u32) -> &'static str {
         "DmaBuf"
     } else {
         "unknown"
+    }
+}
+
+/// Size written to the file for a `width`x`height` source: the source itself unless a
+/// `maxHeight` asked for less, in which case the aspect ratio is kept and both sides are
+/// rounded down to even (encoders reject odd dimensions).
+pub(crate) fn output_size(max_height: Option<i32>, width: i32, height: i32) -> (i32, i32) {
+    match max_height.filter(|limit| *limit >= 120 && *limit <= 4320) {
+        Some(limit) if limit < height => {
+            let scaled_width = ((width as i64 * limit as i64) / height.max(1) as i64).max(2) as i32;
+            (scaled_width & !1, limit & !1)
+        }
+        _ => (width & !1, height & !1),
     }
 }
 

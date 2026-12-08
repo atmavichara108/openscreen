@@ -349,10 +349,30 @@ extern "C" {
 }
 
 pub struct VideoParams {
+    /// The size the captured frame arrives at (source, or the window's crop).
     pub width: i32,
     pub height: i32,
+    /// The size written to the file. Equal to `width`/`height` unless the caller asked for a
+    /// smaller output (presets like 1080p on a 4K panel), in which case swscale resamples.
+    /// Scaling here is the only way a user can trade resolution for frame rate on a machine
+    /// whose capture path cannot hold 60 at full size (инцидент 08.12).
+    pub out_width: i32,
+    pub out_height: i32,
     pub fps: i32,
     pub bitrate: i64,
+}
+
+impl VideoParams {
+    pub fn same_size(width: i32, height: i32, fps: i32, bitrate: i64) -> Self {
+        Self {
+            width,
+            height,
+            out_width: width,
+            out_height: height,
+            fps,
+            bitrate,
+        }
+    }
 }
 
 /// Where the per-frame time actually goes.
@@ -537,6 +557,8 @@ impl VideoEncoder {
                 params: VideoParams {
                     width: params.width,
                     height: params.height,
+                    out_width: params.out_width,
+                    out_height: params.out_height,
                     fps: params.fps,
                     bitrate: params.bitrate,
                 },
@@ -545,8 +567,8 @@ impl VideoEncoder {
                 sws_threads: 0,
             };
 
-            (*codec_ctx).width = params.width;
-            (*codec_ctx).height = params.height;
+            (*codec_ctx).width = params.out_width;
+            (*codec_ctx).height = params.out_height;
             // Constant frame rate: `time_base` is one frame, so a PTS is simply
             // a frame index. Everything downstream — the muxer, the editor's
             // timeline, the audio interleave — is easier to reason about than it
@@ -675,8 +697,8 @@ impl VideoEncoder {
         let frames_ctx = (*self.hw_frames).data as *mut ff::AVHWFramesContext;
         (*frames_ctx).format = self.backend.codec_pixel_format();
         (*frames_ctx).sw_format = self.backend.upload_format();
-        (*frames_ctx).width = params.width;
-        (*frames_ctx).height = params.height;
+        (*frames_ctx).width = params.out_width;
+        (*frames_ctx).height = params.out_height;
         // Enough surfaces that the encoder can hold a few references while we
         // are filling the next one. Too small a pool stalls; too large just
         // wastes VRAM.
@@ -708,8 +730,8 @@ impl VideoEncoder {
             return Err("av_frame_alloc returned null".to_owned());
         }
         (*self.sw_frame).format = backend.upload_format();
-        (*self.sw_frame).width = params.width;
-        (*self.sw_frame).height = params.height;
+        (*self.sw_frame).width = params.out_width;
+        (*self.sw_frame).height = params.out_height;
         let allocated = ff::av_frame_get_buffer(self.sw_frame, 0);
         if allocated < 0 {
             return Err(format!(
@@ -985,10 +1007,22 @@ impl VideoEncoder {
             (c"srcw", self.params.width as i64),
             (c"srch", self.params.height as i64),
             (c"src_format", src_format as i64),
-            (c"dstw", self.params.width as i64),
-            (c"dsth", self.params.height as i64),
+            (c"dstw", self.params.out_width as i64),
+            (c"dsth", self.params.out_height as i64),
             (c"dst_format", dst_format as i64),
-            (c"sws_flags", ff::SWS_POINT as i64),
+            // A pure colour-space conversion wants the cheapest kernel; a RESAMPLE wants a
+            // real one — Лабы требование приёмки 08.12: на даунскейле SWS_POINT рябит на
+            // тексте, поэтому всякое уменьшение идёт билинейно.
+            (
+                c"sws_flags",
+                if self.params.out_width != self.params.width
+                    || self.params.out_height != self.params.height
+                {
+                    ff::SWS_BILINEAR as i64
+                } else {
+                    ff::SWS_POINT as i64
+                },
+            ),
             (c"threads", sws_thread_count() as i64),
         ];
         for (name, value) in options {

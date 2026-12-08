@@ -22,6 +22,9 @@ export type NativeLinuxRecordingRequest = {
 	video: {
 		fps: number;
 		bitrate?: number;
+		/** Height to write; omitted keeps the capture's own size (see `outputHeight` in the
+		 *  recording prefs). The helper resamples in its converter when this is smaller. */
+		maxHeight?: number;
 	};
 	audio: {
 		system: {

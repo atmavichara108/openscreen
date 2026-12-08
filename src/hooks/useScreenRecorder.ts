@@ -119,6 +119,9 @@ type UseScreenRecorderReturn = {
 	/** Screen frame rate to aim for, and the setter that persists the choice. */
 	targetFrameRate: number;
 	setTargetFrameRate: (rate: 60 | 30 | 24) => void;
+	/** Height written to the file (0 = the capture's own size), and its setter. */
+	outputHeight: number;
+	setOutputHeight: (height: 0 | 1080 | 1440 | 2160) => void;
 	webcamEnabled: boolean;
 	setWebcamEnabled: (enabled: boolean) => Promise<boolean>;
 	cursorCaptureMode: CursorCaptureMode;
@@ -328,9 +331,17 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	// inside callbacks that must not close over a stale render (инцидент 08.12: 60 was hard-coded,
 	// so nobody could step down to a rate the machine can actually hold).
 	const targetFrameRateRef = useRef<number>(TARGET_FRAME_RATE);
+	// 0 = write the capture's own size; 1080/1440/2160 resample in the helper's converter.
+	const outputHeightRef = useRef<number>(0);
 	// Chosen frame rate survives a HUD rebuild (it is written to the recording prefs), and the
 	// ref is what the capture request reads — a closure holding the old value would keep
 	// aiming at 60 after the user asked for 30.
+	const setOutputHeightAndPersist = useCallback((height: 0 | 1080 | 1440 | 2160) => {
+		outputHeightRef.current = height;
+		void window.electronAPI?.setRecordingPrefs?.({ outputHeight: height }).catch((error) => {
+			console.warn("Failed to persist the recording height:", error);
+		});
+	}, []);
 	const setTargetFrameRateAndPersist = useCallback((rate: 60 | 30 | 24) => {
 		targetFrameRateRef.current = rate;
 		void window.electronAPI?.setRecordingPrefs?.({ frameRate: rate }).catch((error) => {
@@ -362,6 +373,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			systemAudioEnabled: boolean;
 			cursorCaptureMode: CursorCaptureMode;
 			frameRate?: 60 | 30 | 24;
+			outputHeight?: 0 | 1080 | 1440 | 2160;
 		}) => {
 			if (cancelled) return;
 			// Not applied where a take cannot record the microphone (#700): it would ask
@@ -395,6 +407,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			setWebcamQuality(webcamQualityFrom(prefs.camQuality));
 			const rate = prefs.frameRate === 30 || prefs.frameRate === 24 ? prefs.frameRate : 60;
 			targetFrameRateRef.current = rate;
+			outputHeightRef.current =
+				prefs.outputHeight === 1080 || prefs.outputHeight === 1440 || prefs.outputHeight === 2160
+					? prefs.outputHeight
+					: 0;
 			setSystemAudioEnabled(prefs.systemAudioEnabled);
 			setCursorCaptureMode(prefs.cursorCaptureMode);
 			setRecordingPrefsLoaded(true);
@@ -1391,6 +1407,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				},
 				video: {
 					fps: targetFrameRateRef.current,
+					...(outputHeightRef.current ? { maxHeight: outputHeightRef.current } : {}),
 					width: TARGET_WIDTH,
 					height: TARGET_HEIGHT,
 				},
@@ -1554,6 +1571,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				},
 				video: {
 					fps: targetFrameRateRef.current,
+					...(outputHeightRef.current ? { maxHeight: outputHeightRef.current } : {}),
 					width: TARGET_WIDTH,
 					height: TARGET_HEIGHT,
 					// No bitrate, as on Linux: TARGET_WIDTH/HEIGHT are the 4K ceiling,
@@ -1684,6 +1702,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			// Sending computeBitrate() of the ceiling asked for 76.5 Mbit/s for a
 			// 1080p capture. The helper derives it from the size it actually got.
 			fps: targetFrameRateRef.current,
+			...(outputHeightRef.current ? { maxHeight: outputHeightRef.current } : {}),
 		},
 		audio: {
 			system: { enabled: systemAudioEnabled },
@@ -2737,6 +2756,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	return {
 		targetFrameRate: targetFrameRateRef.current,
 		setTargetFrameRate: setTargetFrameRateAndPersist,
+		outputHeight: outputHeightRef.current,
+		setOutputHeight: setOutputHeightAndPersist,
 		webcamPreviewStream,
 		recording,
 		paused,

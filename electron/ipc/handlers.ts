@@ -763,6 +763,10 @@ export interface RecordingPrefs {
 	 *  encoder ladder; on a machine that cannot hold it, 30 is the honest ceiling (4K on this
 	 *  host costs ~23.6 ms a frame, so 30 fits where 60 does not — инцидент 08.12). */
 	frameRate: 60 | 30 | 24;
+	/** Height of the written frame: 2160 (native), 1440, 1080, or 0 for "source size".
+	 *  A smaller frame costs less per-pixel work, which is the one lever a machine whose
+	 *  capture path cannot hold 60 at full size actually has (инцидент 08.12). */
+	outputHeight: 0 | 1080 | 1440 | 2160;
 }
 const defaultRecordingPrefs: RecordingPrefs = {
 	micEnabled: false,
@@ -777,6 +781,7 @@ const defaultRecordingPrefs: RecordingPrefs = {
 	hideDesktopIcons: false,
 	autoZoomEnabled: true,
 	frameRate: 60,
+	outputHeight: 0,
 };
 
 // Cached source from the user's pick. Used by setDisplayMediaRequestHandler in main.ts for cursor-free capture.

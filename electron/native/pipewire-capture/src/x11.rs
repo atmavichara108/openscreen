@@ -544,10 +544,27 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
     }
     let (_audio_sessions, audio_sources) = crate::start_audio(emitter, &audio_configs);
     let mut capture = if let Some(path) = request.output_path.as_deref() {
+        let source_width: i32 = desktop.width.into();
+        let source_height: i32 = desktop.height.into();
+        // A preset smaller than the source is resampled in the converter; the capture itself
+        // keeps reading full-size pixels, because X11 has no cheaper smaller read.
+        let out = request.output_size(source_width, source_height);
+        // Unconditional and ungated: the written size decides the whole frame budget, and both
+        // sides spent a session guessing which size a recording really took (инцидент 08.12).
+        let mut diag = serde_json::Map::new();
+        diag.insert("sourceWidth".to_owned(), serde_json::json!(source_width));
+        diag.insert("sourceHeight".to_owned(), serde_json::json!(source_height));
+        diag.insert("outWidth".to_owned(), serde_json::json!(out.0));
+        diag.insert("outHeight".to_owned(), serde_json::json!(out.1));
+        let _ = emitter.emit_info(&Event::Debug {
+            code: "x11-capture".to_owned(),
+            data: diag,
+        });
         let (capture, selection) = Capture::start(
             std::path::Path::new(path),
-            desktop.width.into(),
-            desktop.height.into(),
+            source_width,
+            source_height,
+            out,
             request.fps(),
             request.bitrate(),
             encoder::forced_backend_from_env()?,

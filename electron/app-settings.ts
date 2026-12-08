@@ -32,6 +32,8 @@ export interface RecordingPreferences {
 	autoZoomEnabled: boolean;
 	/** Screen frame rate to aim for. Absent from older files, read as 60. */
 	frameRate: 60 | 30 | 24;
+	/** See `RecordingPrefs.outputHeight`. 0 keeps the capture's own size. */
+	outputHeight: 0 | 1080 | 1440 | 2160;
 }
 
 export const DEFAULT_RECORDING_PREFERENCES: RecordingPreferences = {
@@ -47,6 +49,7 @@ export const DEFAULT_RECORDING_PREFERENCES: RecordingPreferences = {
 	hideDesktopIcons: false,
 	autoZoomEnabled: true,
 	frameRate: 60,
+	outputHeight: 0,
 };
 
 export interface RecordingSourceDescriptor {
@@ -132,6 +135,10 @@ function parseRecording(raw: RawSettings): RecordingPreferences {
 			raw.frameRate === 30 || raw.frameRate === 24
 				? raw.frameRate
 				: DEFAULT_RECORDING_PREFERENCES.frameRate,
+		outputHeight:
+			raw.outputHeight === 1080 || raw.outputHeight === 1440 || raw.outputHeight === 2160
+				? raw.outputHeight
+				: DEFAULT_RECORDING_PREFERENCES.outputHeight,
 	};
 }
 
