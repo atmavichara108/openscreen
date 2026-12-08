@@ -1739,6 +1739,15 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				return true;
 			}
 
+			// The helper falls back to the software encoder on its own when no GPU rung works,
+			// and on 4K that costs most of the frame rate (18-20 fps measured, инцидент 08.12).
+			// Silence here is how the owner learned about it only in the editor, so the same
+			// notice the Windows path raises is raised for Linux too.
+			setSoftwareEncoderFallbackNoticeVisible(
+				result.videoEncoder === "software" &&
+					!loadUserPreferences().hideSoftwareEncoderFallbackNotice,
+			);
+
 			// Resolved only after the helper's first encoded frame, so this is the
 			// native recording's real t=0 in the same clock the webcam used above.
 			const nativeRecordingConfirmedStartedAtMs = performance.now();

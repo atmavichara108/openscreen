@@ -158,6 +158,14 @@ export class LinuxNativeCaptureSession {
 	private sourceKind: LinuxCaptureSourceKind | undefined;
 	private negotiatedCursorMode: LinuxCaptureConfig["cursorMode"] | undefined;
 	private videoEncoder: string | undefined;
+
+	/** Which rung of the encoder ladder the helper chose ("vaapi"/"vulkan"/"software").
+	 *  Read by the start handler so the HUD can warn about a software fallback before the
+	 *  take is over (инцидент 08.12: 4K шла 18 кадров/с молча). Undefined until the helper
+	 *  reports `encoder-selection`, which it does before encoding a frame. */
+	get encoder(): string | undefined {
+		return this.videoEncoder;
+	}
 	private lastError: string | null = null;
 	/** Why the helper exited, once it has: its error, or its exit code and signal. */
 	private exitReason: string | null = null;

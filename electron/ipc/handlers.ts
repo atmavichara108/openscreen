@@ -2976,7 +2976,16 @@ export function registerIpcHandlers(
 				linuxNativeCaptureSourceLabel = linuxSourceLabel(session.grantedSourceKind);
 				setAppRecording(true, linuxNativeCaptureSourceLabel, recordingId);
 
-				return { success: true, recordingId, path: outputPath };
+				// Which rung of the encoder ladder won, reported to the renderer so the HUD can
+				// say "software, this will be slow" instead of staying silent (инцидент 08.12:
+				// 4K-запись шла 18 кадров/с, а интерфейс молчал). Helper sends `encoder-selection`
+				// before it encodes a frame, so by the time capturing starts this is known.
+				return {
+					success: true,
+					recordingId,
+					path: outputPath,
+					videoEncoder: session.encoder ?? null,
+				};
 			} catch (error) {
 				console.error("Failed to start native Linux recording:", error);
 				resetLinuxCaptureBackendProbe();
