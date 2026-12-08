@@ -108,6 +108,9 @@ export interface CliCaptionsRequest {
 	 *  the exported programme. Absolute path; the extension and `subtitleFormat` agree. */
 	subtitleOutPath?: string;
 	subtitleFormat?: "srt" | "vtt";
+	/** ISO 639-1 code to recognise as, turning Whisper's language detection off for the run.
+	 *  Omitted: detected, as before. */
+	language?: string;
 }
 
 export type CliRequest =

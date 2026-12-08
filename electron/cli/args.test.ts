@@ -300,6 +300,23 @@ describe("parseCliArgs", () => {
 		expect(parse(["captions", "demo.openscreen"])).not.toHaveProperty("subtitleOutPath");
 	});
 
+	it("takes --language as an ISO code, and refuses what Whisper would ignore", () => {
+		expect(parse(["captions", "a.openscreen", "--language", "ru"])).toMatchObject({
+			language: "ru",
+		});
+		// Case and surrounding space are the user's, not the engine's.
+		expect(parse(["captions", "a.openscreen", "--language", " RU "])).toMatchObject({
+			language: "ru",
+		});
+		expect(parse(["captions", "a.openscreen", "--language", "russian"])).toMatchObject({
+			kind: "error",
+			message: expect.stringContaining("ISO 639-1"),
+		});
+		expect(parse(["captions", "a.openscreen", "--language"])).toMatchObject({ kind: "error" });
+		// Omitted: detection stays on, so the request carries no language at all.
+		expect(parse(["captions", "a.openscreen"])).not.toHaveProperty("language");
+	});
+
 	it("bounds caption word counts to what the editor's caption settings allow", () => {
 		expect(parse(["captions", "a.openscreen", "--max-words", "12"])).toMatchObject({
 			maxWordsPerCaption: 12,

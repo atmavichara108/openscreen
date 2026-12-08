@@ -35,9 +35,11 @@ async function runCaptions(request: CliCaptionsRequest): Promise<CliDoneResult> 
 			maxWordsPerLine: request.maxWordsPerCaption,
 		},
 		(doc, assetId) =>
-			transcribeAsset(doc, assetId, { onStatus }).catch((error: unknown) => {
-				throw new Error(`Transcription failed: ${classifyTranscriptionError(error).message}`);
-			}),
+			transcribeAsset(doc, assetId, { onStatus, language: request.language }).catch(
+				(error: unknown) => {
+					throw new Error(`Transcription failed: ${classifyTranscriptionError(error).message}`);
+				},
+			),
 	);
 	if (!result.transcribed) {
 		window.electronAPI.cliLog("info", "Using the transcript the project already has.");

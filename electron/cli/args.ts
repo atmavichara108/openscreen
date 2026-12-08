@@ -91,7 +91,7 @@ Usage:
   openscreen pack <project.openscreen> --out <dir>   Copy project + media into one portable folder
   openscreen captions <project.openscreen>           Transcribe (on-device Whisper) and turn captions on
                      [--min-words <1-12>] [--max-words <1-12>]
-                     [--srt <file> | --vtt <file>]
+                     [--language <code>] [--srt <file> | --vtt <file>]
   openscreen info <project.openscreen> [--json]      Inspect a project file
   openscreen mcp                                     Serve the agent tools over MCP on stdio
   openscreen help                                    Show this help
@@ -516,6 +516,10 @@ function parseCaptions(args: string[], cwd: string): CliCommand {
 	// the transcript comes off the audio, so a project with no picture writes subtitles fine.
 	let subtitleOutPath: string | null = null;
 	let subtitleFormat: "srt" | "vtt" | null = null;
+	// Passed straight to Whisper: an explicit code turns language detection OFF for the run,
+	// which is what "recognise this Russian recording as Russian" has to mean. Omitted, the
+	// engine detects as it does today.
+	let language: string | null = null;
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
 		if (arg === "--srt" || arg === "--vtt") {
@@ -533,6 +537,18 @@ function parseCaptions(args: string[], cwd: string): CliCommand {
 			}
 			subtitleOutPath = resolved;
 			subtitleFormat = format;
+			i = next;
+		} else if (arg === "--language") {
+			const [value, next] = takeValue(args, i, arg);
+			const code = value.trim().toLowerCase();
+			// Whisper takes ISO 639-1 ("ru", "en") and a few three-letter exceptions; anything
+			// else is silently ignored by the engine, which would look like the flag "worked".
+			if (!/^[a-z]{2,3}$/.test(code)) {
+				throw new Error(
+					`--language must be an ISO 639-1 code such as "ru" or "en", got "${value}"`,
+				);
+			}
+			language = code;
 			i = next;
 		} else if (arg === "--min-words" || arg === "--max-words") {
 			const [value, next] = takeValue(args, i, arg);
@@ -572,6 +588,9 @@ function parseCaptions(args: string[], cwd: string): CliCommand {
 		maxWordsPerCaption,
 		json,
 		...(subtitleOutPath && subtitleFormat ? { subtitleOutPath, subtitleFormat } : {}),
+		// `language` is a plain string here, so the flag's absence is the absence of the key:
+		// the engine must not be told "auto" as if the user had chosen it.
+		...(language ? { language } : {}),
 	};
 }
 
