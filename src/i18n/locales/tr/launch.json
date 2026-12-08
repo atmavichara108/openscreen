@@ -104,7 +104,8 @@
 		"previewUnavailable": "Önizleme kullanılamıyor",
 		"about": "Hakkında",
 		"version": "Sürüm {{version}}",
-		"checkingForUpdates": "Denetleniyor…"
+		"checkingForUpdates": "Denetleniyor…",
+		"frameRate": "Frame rate"
 	},
 	"permissions": {
 		"title": "OpenScreen'in birkaç izne ihtiyacı var",

@@ -29,6 +29,8 @@ export interface HudDeviceSettingsLabels {
 	checkingForUpdates: string;
 	cameraQuality: string;
 	cameraQualityOptions: Record<WebcamQualityId, string>;
+	/** "Frame rate" — the heading over the 60/30/24 choice. */
+	frameRate: string;
 }
 
 /** Segmented input-level bar, driven by the live analyser. */
@@ -102,6 +104,8 @@ export const HudDeviceSettings = memo(function HudDeviceSettings({
 	checkingForUpdates,
 	cameraQuality,
 	onSelectCameraQuality,
+	targetFrameRate,
+	onSelectFrameRate,
 	onSelectMic,
 	onSelectCamera,
 	onCheckForUpdates,
@@ -124,6 +128,10 @@ export const HudDeviceSettings = memo(function HudDeviceSettings({
 	checkingForUpdates: boolean;
 	cameraQuality: WebcamQualityId;
 	onSelectCameraQuality: (quality: WebcamQualityId) => void;
+	/** Screen frame rate to aim for: a machine that cannot hold 60 still records, and the
+	 *  file stops claiming a rate it never reached (инцидент 08.12). */
+	targetFrameRate: number;
+	onSelectFrameRate: (rate: 60 | 30 | 24) => void;
 	onSelectMic: (device: MicrophoneDevice) => void;
 	onSelectCamera: (device: CameraDevice) => void;
 	onCheckForUpdates: () => void;
@@ -265,6 +273,28 @@ export const HudDeviceSettings = memo(function HudDeviceSettings({
 			    update; see electron/install-channel.ts. */}
 			{versionLabel ? (
 				<>
+					<div className={styles.hudMenuSectionLabel}>{labels.frameRate}</div>
+					<div style={{ display: "flex", gap: 6, padding: "0 10px 8px" }}>
+						{([60, 30, 24] as const).map((rate) => {
+							const isActive = targetFrameRate === rate;
+							return (
+								<button
+									key={rate}
+									type="button"
+									role="menuitemradio"
+									aria-checked={isActive}
+									data-testid={`frame-rate-${rate}`}
+									onClick={() => onSelectFrameRate(rate)}
+									className={`${styles.languageMenuItem} ${isActive ? styles.languageMenuItemActive : ""}`}
+									style={{ flex: 1, justifyContent: "center" }}
+								>
+									<span>{rate}</span>
+									{isActive ? <Check size={11} className="text-white/85" /> : null}
+								</button>
+							);
+						})}
+					</div>
+
 					<div className={styles.hudMenuSectionLabel}>{labels.about}</div>
 					<div className={styles.hudModalAboutRow}>
 						<span className={styles.hudModalVersion}>{versionLabel}</span>

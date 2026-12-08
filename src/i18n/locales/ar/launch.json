@@ -104,7 +104,8 @@
 		"previewUnavailable": "المعاينة غير متاحة",
 		"about": "حول",
 		"version": "الإصدار {{version}}",
-		"checkingForUpdates": "جارٍ التحقق…"
+		"checkingForUpdates": "جارٍ التحقق…",
+		"frameRate": "Frame rate"
 	},
 	"permissions": {
 		"title": "يحتاج OpenScreen إلى بعض الأذونات",

@@ -104,7 +104,8 @@
 		"previewUnavailable": "Náhled nedostupný",
 		"about": "O aplikaci",
 		"version": "Verze {{version}}",
-		"checkingForUpdates": "Kontrola…"
+		"checkingForUpdates": "Kontrola…",
+		"frameRate": "Frame rate"
 	},
 	"permissions": {
 		"title": "OpenScreen potřebuje několik oprávnění",

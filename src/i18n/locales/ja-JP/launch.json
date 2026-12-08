@@ -104,7 +104,8 @@
 		"previewUnavailable": "プレビューを利用できません",
 		"about": "情報",
 		"version": "バージョン {{version}}",
-		"checkingForUpdates": "確認中…"
+		"checkingForUpdates": "確認中…",
+		"frameRate": "Frame rate"
 	},
 	"permissions": {
 		"title": "OpenScreen にはいくつかの許可が必要です",

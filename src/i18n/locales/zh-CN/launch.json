@@ -104,7 +104,8 @@
 		"previewUnavailable": "预览不可用",
 		"about": "关于",
 		"version": "版本 {{version}}",
-		"checkingForUpdates": "正在检查…"
+		"checkingForUpdates": "正在检查…",
+		"frameRate": "Frame rate"
 	},
 	"permissions": {
 		"title": "OpenScreen 需要一些权限",

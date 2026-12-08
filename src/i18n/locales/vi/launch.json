@@ -104,7 +104,8 @@
 		"previewUnavailable": "Không thể xem trước",
 		"about": "Giới thiệu",
 		"version": "Phiên bản {{version}}",
-		"checkingForUpdates": "Đang kiểm tra…"
+		"checkingForUpdates": "Đang kiểm tra…",
+		"frameRate": "Frame rate"
 	},
 	"permissions": {
 		"title": "OpenScreen cần một vài quyền",

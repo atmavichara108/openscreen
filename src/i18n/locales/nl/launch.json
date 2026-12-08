@@ -104,7 +104,8 @@
 		"previewUnavailable": "Voorbeeld niet beschikbaar",
 		"about": "Over",
 		"version": "Versie {{version}}",
-		"checkingForUpdates": "Controleren…"
+		"checkingForUpdates": "Controleren…",
+		"frameRate": "Frame rate"
 	},
 	"permissions": {
 		"title": "OpenScreen heeft enkele machtigingen nodig",

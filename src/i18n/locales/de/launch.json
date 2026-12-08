@@ -104,7 +104,8 @@
 		"previewUnavailable": "Vorschau nicht verfügbar",
 		"about": "Über",
 		"version": "Version {{version}}",
-		"checkingForUpdates": "Wird geprüft…"
+		"checkingForUpdates": "Wird geprüft…",
+		"frameRate": "Frame rate"
 	},
 	"permissions": {
 		"title": "OpenScreen benötigt einige Berechtigungen",

@@ -145,6 +145,8 @@ export function LaunchWindow() {
 		setWebcamDeviceId,
 		webcamQuality,
 		setWebcamQuality,
+		targetFrameRate,
+		setTargetFrameRate,
 		webcamDeviceName,
 		setWebcamDeviceName,
 		cursorCaptureMode,
@@ -1072,6 +1074,17 @@ export function LaunchWindow() {
 		[controlsLocked, persistRecordingPrefs, setWebcamQuality],
 	);
 
+	const handleSelectFrameRate = useCallback(
+		(rate: 60 | 30 | 24) => {
+			// Same guard as every other control: the gear is disabled mid-take, but a panel
+			// already open stays mounted and would otherwise change the rate of a take that
+			// is already being written.
+			if (controlsLocked) return;
+			setTargetFrameRate(rate);
+		},
+		[controlsLocked, setTargetFrameRate],
+	);
+
 	const toggleDeviceSettings = useCallback(() => {
 		if (controlsLocked) return;
 		setIsLanguageMenuOpen(false);
@@ -1216,6 +1229,7 @@ export function LaunchWindow() {
 			checkForUpdates: tCommon("actions.checkForUpdates"),
 			checkingForUpdates: t("deviceSettings.checkingForUpdates"),
 			cameraQuality: t("webcam.quality"),
+			frameRate: t("deviceSettings.frameRate"),
 			cameraQualityOptions: {
 				"1080p": t("webcam.quality1080p"),
 				"1440p": t("webcam.quality1440p"),
@@ -1467,6 +1481,8 @@ export function LaunchWindow() {
 								checkingForUpdates={isCheckingForUpdates}
 								cameraQuality={webcamQuality}
 								onSelectCameraQuality={handleSelectCameraQuality}
+								targetFrameRate={targetFrameRate}
+								onSelectFrameRate={handleSelectFrameRate}
 								onSelectMic={handleSelectMicDevice}
 								onSelectCamera={handleSelectCameraDevice}
 								onCheckForUpdates={handleCheckForUpdates}

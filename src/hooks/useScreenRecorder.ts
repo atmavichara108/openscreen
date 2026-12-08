@@ -116,6 +116,9 @@ type UseScreenRecorderReturn = {
 	setWebcamDeviceName: (deviceName: string | undefined) => void;
 	systemAudioEnabled: boolean;
 	setSystemAudioEnabled: (enabled: boolean) => void;
+	/** Screen frame rate to aim for, and the setter that persists the choice. */
+	targetFrameRate: number;
+	setTargetFrameRate: (rate: 60 | 30 | 24) => void;
 	webcamEnabled: boolean;
 	setWebcamEnabled: (enabled: boolean) => Promise<boolean>;
 	cursorCaptureMode: CursorCaptureMode;
@@ -325,6 +328,15 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	// inside callbacks that must not close over a stale render (инцидент 08.12: 60 was hard-coded,
 	// so nobody could step down to a rate the machine can actually hold).
 	const targetFrameRateRef = useRef<number>(TARGET_FRAME_RATE);
+	// Chosen frame rate survives a HUD rebuild (it is written to the recording prefs), and the
+	// ref is what the capture request reads — a closure holding the old value would keep
+	// aiming at 60 after the user asked for 30.
+	const setTargetFrameRateAndPersist = useCallback((rate: 60 | 30 | 24) => {
+		targetFrameRateRef.current = rate;
+		void window.electronAPI?.setRecordingPrefs?.({ frameRate: rate }).catch((error) => {
+			console.warn("Failed to persist the recording frame rate:", error);
+		});
+	}, []);
 
 	// Seed from the main-process recording-prefs SSOT on mount, so choices
 	// made in the editor's Rec-mode stage (a different renderer window) carry
@@ -2723,6 +2735,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	};
 
 	return {
+		targetFrameRate: targetFrameRateRef.current,
+		setTargetFrameRate: setTargetFrameRateAndPersist,
 		webcamPreviewStream,
 		recording,
 		paused,
