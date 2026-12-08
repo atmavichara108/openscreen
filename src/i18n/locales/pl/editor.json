@@ -221,7 +221,13 @@
 		"noReadableFrames": "Nie wyeksportowano żadnych klatek wideo. Sprawdź, czy klipy zawierają czytelne wideo, zanim eksportujesz ponownie.",
 		"cameraEnded": "Nie można wyeksportować klipu {{clip}}: wideo z kamery kończy się przed rozpoczęciem tego klipu. Nagraj kamerę ponownie lub usuń jej ścieżkę przed eksportem.",
 		"cameraUnreadable": "Nie można wyeksportować klipu {{clip}}: wideo z kamery nie ma czytelnej klatki na początku klipu. Nagraj kamerę ponownie lub usuń jej ścieżkę przed eksportem.",
-		"screenUnreadable": "Nie można wyeksportować klipu {{clip}}: wideo ekranu nie może zostać odczytane na początku klipu. Sprawdź nagranie lub dostosuj klip przed ponownym eksportem."
+		"screenUnreadable": "Nie można wyeksportować klipu {{clip}}: wideo ekranu nie może zostać odczytane na początku klipu. Sprawdź nagranie lub dostosuj klip przed ponownym eksportem.",
+		"preset": "Preset",
+		"exportPresets": {
+			"krukDemo": "KruK Demo",
+			"mailhubGif": "Mail Hub GIF",
+			"instruction1080p": "Instruction 1080p"
+		}
 	},
 	"inspector": {
 		"resetFocusPoint": "Resetuj punkt ostrości",

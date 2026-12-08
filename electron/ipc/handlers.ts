@@ -4586,6 +4586,57 @@ export function registerIpcHandlers(
 		}
 	});
 
+	// P0-2 — the Captions pane's "Export subtitles". The pane renders both files' text (the
+	// cues are a pure function of the document) and this picks the format from the extension
+	// the user types in the dialog, so there is no second round trip and no guess about which
+	// one they wanted. Written atomically like every other export: a failed write keeps the
+	// file already at that path.
+	ipcMain.handle(
+		"captions:export-subtitles",
+		async (_event, payload: { srt?: string; vtt?: string; defaultName?: string }) => {
+			try {
+				const srt = typeof payload?.srt === "string" ? payload.srt : "";
+				const vtt = typeof payload?.vtt === "string" ? payload.vtt : "";
+				if (!srt && !vtt) return { success: false, message: "Nothing to export" };
+				const name =
+					typeof payload?.defaultName === "string" && payload.defaultName.trim().length > 0
+						? payload.defaultName.trim()
+						: "captions";
+				const { canceled, filePath } = await dialog.showSaveDialog({
+					title: mainT("dialogs", "fileDialogs.saveSubtitles") ?? "Save subtitles",
+					defaultPath: path.join(app.getPath("downloads"), `${name}.srt`),
+					filters: [
+						{
+							name: mainT("dialogs", "fileDialogs.subripSubtitles") ?? "SubRip subtitles",
+							extensions: ["srt"],
+						},
+						{
+							name: mainT("dialogs", "fileDialogs.webvttSubtitles") ?? "WebVTT subtitles",
+							extensions: ["vtt"],
+						},
+					],
+					properties: ["createDirectory", "showOverwriteConfirmation"],
+				});
+				if (canceled || !filePath) return { success: false, canceled: true };
+				const format = path.extname(filePath).toLowerCase() === ".vtt" ? "vtt" : "srt";
+				const text = format === "vtt" ? vtt : srt;
+				if (!text) {
+					return {
+						success: false,
+						message: `No ${format.toUpperCase()} text to write: the captions have no words to show.`,
+					};
+				}
+				const normalizedPath = path.normalize(filePath);
+				await writeFileReplacing(normalizedPath, Buffer.from(text, "utf8"));
+				const entries = text.split("\n\n").filter((block) => block.trim().length > 0).length;
+				return { success: true, path: normalizedPath, format, entries };
+			} catch (error) {
+				console.error("Failed to export subtitles:", error);
+				return { success: false, message: "Failed to save subtitles", error: String(error) };
+			}
+		},
+	);
+
 	// The media tab imports VIDEO (it arranges clips), and images as the still clip
 	// made from them. Audio is imported from the timeline toolbar instead (issue
 	// #350) — see `open-audio-file-picker` below.

@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+// P0-2: the Captions pane's "Export subtitles" button. The pane builds BOTH files' text and
+// hands them to the main process, which lets the save dialog decide the format by extension —
+// so what this test pins is that the text comes from the same cues the burn-in draws, and that
+// nothing is offered while there is no transcript to export.
+
+import "@testing-library/jest-dom";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/contexts/I18nContext";
+import { createEmptyDocument } from "@/lib/ai-edition/schema";
+import { useProjectStore } from "@/lib/ai-edition/store/projectStore";
+import { useTranscriptionStore } from "@/lib/ai-edition/store/transcriptionStore";
+import { CaptionsPane } from "./CaptionsPane";
+
+vi.mock("@/native", () => ({ nativeBridgeClient: { aiEdition: {} } }));
+vi.mock("@/native/client", () => ({ nativeBridgeClient: { aiEdition: {} } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const exportSubtitleFile = vi.fn();
+
+beforeEach(() => {
+	exportSubtitleFile.mockReset();
+	(window as unknown as { electronAPI: unknown }).electronAPI = { exportSubtitleFile };
+	useTranscriptionStore.getState().reset();
+	useProjectStore.getState().clear();
+});
+
+afterEach(() => {
+	cleanup();
+	delete (window as unknown as { electronAPI?: unknown }).electronAPI;
+});
+
+/** A document whose timeline plays one asset carrying a transcript — what the captions read.
+ *  The store holds documents unparsed, so only the fields the cue derivation touches exist. */
+function documentWithTranscript() {
+	const base = createEmptyDocument({ title: "T", projectId: "p1" });
+	return {
+		...base,
+		assets: [
+			{
+				id: "a1",
+				kind: "video",
+				label: "v.mp4",
+				originalPath: "/tmp/v.mp4",
+				durationSec: 2,
+			},
+		],
+		project: { ...base.project, primaryAssetId: "a1" },
+		timeline: {
+			...base.timeline,
+			clips: [
+				{
+					id: "c1",
+					assetId: "a1",
+					sourceStartSec: 0,
+					sourceEndSec: 2,
+					timelineStartSec: 0,
+					timelineEndSec: 2,
+					wordRefs: [],
+					origin: "user",
+				},
+			],
+		},
+		transcripts: [
+			{
+				assetId: "a1",
+				words: [
+					{ text: "Привет", startSec: 0.2, endSec: 0.6 },
+					{ text: "мир", startSec: 0.7, endSec: 1.1 },
+				],
+				segments: [{ text: "Привет мир", startSec: 0.2, endSec: 1.1 }],
+			},
+		],
+		legacyEditor: { ...base.legacyEditor, captions: { enabled: true } },
+	} as never;
+}
+
+describe("Captions pane — export subtitles", () => {
+	it("hands both formats to the main process, from the cues the captions draw", async () => {
+		exportSubtitleFile.mockResolvedValue({ success: true, path: "/tmp/out.srt", format: "srt" });
+		useProjectStore.setState({ document: documentWithTranscript() as never });
+		render(
+			<I18nProvider>
+				<CaptionsPane />
+			</I18nProvider>,
+		);
+
+		fireEvent.click(screen.getByTestId("captions-export-subtitles"));
+
+		await waitFor(() => expect(exportSubtitleFile).toHaveBeenCalledTimes(1));
+		const payload = exportSubtitleFile.mock.calls[0][0] as {
+			srt: string;
+			vtt: string;
+			defaultName: string;
+		};
+		// SRT: numbered entries, comma timestamps. VTT: a WEBVTT header, dots.
+		expect(payload.srt).toContain("-->");
+		expect(payload.srt).toMatch(/^1\n/);
+		expect(payload.srt).toContain(",");
+		expect(payload.vtt.startsWith("WEBVTT")).toBe(true);
+		expect(payload.vtt).toContain(".");
+		// Same words in both: the format changes the punctuation, never the text.
+		expect(payload.srt).toContain("Привет");
+		expect(payload.vtt).toContain("Привет");
+		expect(payload.defaultName).toBe("captions");
+	});
+
+	it("offers nothing when the project has no transcript", () => {
+		const base = createEmptyDocument({ title: "T", projectId: "p1" });
+		useProjectStore.setState({ document: base as never });
+		render(
+			<I18nProvider>
+				<CaptionsPane />
+			</I18nProvider>,
+		);
+		expect(screen.queryByTestId("captions-export-subtitles")).toBeNull();
+	});
+
+	it("surfaces the main process's refusal instead of claiming a save", async () => {
+		exportSubtitleFile.mockResolvedValue({ success: false, message: "Failed to save subtitles" });
+		useProjectStore.setState({ document: documentWithTranscript() as never });
+		render(
+			<I18nProvider>
+				<CaptionsPane />
+			</I18nProvider>,
+		);
+
+		fireEvent.click(screen.getByTestId("captions-export-subtitles"));
+
+		await waitFor(() => expect(screen.getByText("Failed to save subtitles")).toBeInTheDocument());
+	});
+});

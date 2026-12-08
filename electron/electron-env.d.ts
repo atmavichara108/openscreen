@@ -336,6 +336,20 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
+		/**
+		 * P0-2: the Captions pane's "Export subtitles". One call: the save dialog picks the
+		 * format by the chosen extension, so both files' text is passed up front and the
+		 * renderer never has to guess which one the user picked.
+		 */
+		exportSubtitleFile: (payload: { srt: string; vtt: string; defaultName: string }) => Promise<{
+			success: boolean;
+			path?: string;
+			format?: "srt" | "vtt";
+			entries?: number;
+			canceled?: boolean;
+			message?: string;
+			error?: string;
+		}>;
 		openVideoFilePicker: () => Promise<{
 			success: boolean;
 			path?: string;

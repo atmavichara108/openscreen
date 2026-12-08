@@ -221,7 +221,13 @@
 		"noReadableFrames": "Non è stato esportato alcun fotogramma. Verifica che le clip contengano video leggibili prima di esportare di nuovo.",
 		"cameraEnded": "Impossibile esportare la clip {{clip}}: il video della videocamera termina prima dell’inizio della clip. Registra di nuovo la videocamera o rimuovi la sua traccia prima di esportare.",
 		"cameraUnreadable": "Impossibile esportare la clip {{clip}}: il video della videocamera non contiene fotogrammi leggibili all’inizio della clip. Registra di nuovo la videocamera o rimuovi la sua traccia prima di esportare.",
-		"screenUnreadable": "Impossibile esportare la clip {{clip}}: il video dello schermo non è leggibile all’inizio della clip. Controlla la registrazione o modifica la clip prima di esportare di nuovo."
+		"screenUnreadable": "Impossibile esportare la clip {{clip}}: il video dello schermo non è leggibile all’inizio della clip. Controlla la registrazione o modifica la clip prima di esportare di nuovo.",
+		"preset": "Preset",
+		"exportPresets": {
+			"krukDemo": "KruK Demo",
+			"mailhubGif": "Mail Hub GIF",
+			"instruction1080p": "Instruction 1080p"
+		}
 	},
 	"inspector": {
 		"resetFocusPoint": "Reimposta punto di messa a fuoco",

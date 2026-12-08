@@ -221,7 +221,13 @@
 		"noReadableFrames": "Er zijn geen videoframes geëxporteerd. Controleer of de clips leesbare video bevatten voordat je opnieuw exporteert.",
 		"cameraEnded": "Kan clip {{clip}} niet exporteren: de cameravideo eindigt voordat deze clip begint. Neem de camera opnieuw op of verwijder het spoor voordat je exporteert.",
 		"cameraUnreadable": "Kan clip {{clip}} niet exporteren: de cameravideo heeft geen leesbaar frame aan het begin van de clip. Neem de camera opnieuw op of verwijder het spoor voordat je exporteert.",
-		"screenUnreadable": "Kan clip {{clip}} niet exporteren: de schermvideo kan aan het begin van de clip niet worden gelezen. Controleer de opname of pas de clip aan voordat je opnieuw exporteert."
+		"screenUnreadable": "Kan clip {{clip}} niet exporteren: de schermvideo kan aan het begin van de clip niet worden gelezen. Controleer de opname of pas de clip aan voordat je opnieuw exporteert.",
+		"preset": "Preset",
+		"exportPresets": {
+			"krukDemo": "KruK Demo",
+			"mailhubGif": "Mail Hub GIF",
+			"instruction1080p": "Instruction 1080p"
+		}
 	},
 	"inspector": {
 		"resetFocusPoint": "Focuspunt herstellen",

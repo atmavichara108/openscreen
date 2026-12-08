@@ -244,7 +244,10 @@
 			"minimal": "Minimal",
 			"light": "Hell"
 		},
-		"customize": "Anpassen"
+		"customize": "Anpassen",
+		"exportSubtitles": "Export subtitles",
+		"exportNothing": "The captions have no words to write.",
+		"exportSavedTo": "Subtitles saved: {{path}}"
 	},
 	"panes": {
 		"help": "Hilfe"

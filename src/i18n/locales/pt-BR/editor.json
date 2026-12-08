@@ -221,7 +221,13 @@
 		"noReadableFrames": "Nenhum quadro de vídeo foi exportado. Verifique se os clipes contêm vídeos legíveis antes de exportar novamente.",
 		"cameraEnded": "Não é possível exportar o clipe {{clip}}: o vídeo da câmera termina antes do início do clipe. Grave a câmera novamente ou remova sua faixa antes de exportar.",
 		"cameraUnreadable": "Não é possível exportar o clipe {{clip}}: o vídeo da câmera não contém um quadro legível no início do clipe. Grave a câmera novamente ou remova sua faixa antes de exportar.",
-		"screenUnreadable": "Não é possível exportar o clipe {{clip}}: não foi possível ler o vídeo da tela no início do clipe. Verifique a gravação ou ajuste o clipe antes de exportar novamente."
+		"screenUnreadable": "Não é possível exportar o clipe {{clip}}: não foi possível ler o vídeo da tela no início do clipe. Verifique a gravação ou ajuste o clipe antes de exportar novamente.",
+		"preset": "Preset",
+		"exportPresets": {
+			"krukDemo": "KruK Demo",
+			"mailhubGif": "Mail Hub GIF",
+			"instruction1080p": "Instruction 1080p"
+		}
 	},
 	"inspector": {
 		"resetFocusPoint": "Redefinir ponto de foco",

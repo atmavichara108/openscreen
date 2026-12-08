@@ -9,7 +9,7 @@
 // translation is stored beside the transcript, keyed by segment id, and picking
 // "Original" goes straight back to the SSOT text.
 
-import { Captions as CaptionsIcon, Languages, Loader2, Trash2, X } from "lucide-react";
+import { Captions as CaptionsIcon, Download, Languages, Loader2, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { useScopedT } from "@/contexts/I18nContext";
@@ -33,6 +33,7 @@ import {
 	DEFAULT_CAPTION_SETTINGS,
 	untranslatedUnits,
 } from "@/lib/ai-edition/captions";
+import { formatSubtitleFile, subtitleCuesForExport } from "@/lib/ai-edition/captions/subtitleFile";
 import {
 	CAPTION_WORDS_PER_LINE_MAX,
 	CAPTION_WORDS_PER_LINE_MIN,
@@ -169,6 +170,45 @@ export function CaptionsPane({ onClose }: { onClose?: () => void } = {}) {
 	const disabled = !hasDocument;
 	const plate = captionPlateOf(settings);
 	const languageOptions = useMemo(() => Object.values(translations), [translations]);
+
+	// P0-2 — "Export subtitles". The file's text is a pure function of the document, so both
+	// formats are computed here and the save dialog only decides which one is written (by the
+	// extension). "" means what the captions show, "transcript" the transcript's own words,
+	// anything else that translation layer — the same three cases `exportCaptions` takes.
+	const [subtitleExport, setSubtitleExport] = useState<"idle" | "busy">("idle");
+	const [subtitleExportError, setSubtitleExportError] = useState<string | null>(null);
+	const [subtitleExportPath, setSubtitleExportPath] = useState<string | null>(null);
+	const exportSubtitles = async () => {
+		const doc = useProjectStore.getState().document;
+		if (!doc) return;
+		const language =
+			settings.language === undefined
+				? undefined
+				: settings.language === null
+					? null
+					: settings.language;
+		const cuesForFile = subtitleCuesForExport(doc, language);
+		if (cuesForFile.length === 0) {
+			setSubtitleExportError(t("captions.exportNothing"));
+			return;
+		}
+		setSubtitleExport("busy");
+		setSubtitleExportError(null);
+		setSubtitleExportPath(null);
+		try {
+			const result = await window.electronAPI?.exportSubtitleFile?.({
+				srt: formatSubtitleFile(cuesForFile, "srt"),
+				vtt: formatSubtitleFile(cuesForFile, "vtt"),
+				defaultName: "captions",
+			});
+			if (result?.success && result.path) setSubtitleExportPath(result.path);
+			else if (result?.message) setSubtitleExportError(result.message);
+		} catch (error) {
+			setSubtitleExportError(error instanceof Error ? error.message : String(error));
+		} finally {
+			setSubtitleExport("idle");
+		}
+	};
 
 	const handleTranslate = async () => {
 		const doc = useProjectStore.getState().document;
@@ -354,6 +394,70 @@ export function CaptionsPane({ onClose }: { onClose?: () => void } = {}) {
 								: t("captions.hiddenHint"))}
 					</p>
 				)}
+
+				{/* P0-2: the file the burn-in cannot give you. Both formats are built from the same
+				    cues the captions draw, so the .srt says what the video says — at the same
+				    moments. Hidden while there is no transcript: an export of nothing is not a
+				    feature. */}
+				{hasTranscript ? (
+					<div
+						style={{
+							margin: "0 var(--sp-4) 12px",
+							display: "flex",
+							flexDirection: "column",
+							gap: 6,
+						}}
+					>
+						<button
+							type="button"
+							data-testid="captions-export-subtitles"
+							disabled={disabled || subtitleExport === "busy"}
+							onClick={() => void exportSubtitles()}
+							style={{
+								display: "inline-flex",
+								alignItems: "center",
+								justifyContent: "center",
+								gap: 6,
+								padding: "8px 10px",
+								border: "1px solid var(--border)",
+								borderRadius: 8,
+								background: "var(--surface-2)",
+								color: "var(--fg)",
+								font: "500 12px/1 var(--font-body)",
+								cursor: disabled ? "default" : "pointer",
+							}}
+						>
+							{subtitleExport === "busy" ? (
+								<Loader2 size={14} className="animate-spin" />
+							) : (
+								<Download size={14} />
+							)}
+							{t("captions.exportSubtitles")}
+						</button>
+						{subtitleExportError ? (
+							<p
+								style={{
+									margin: 0,
+									font: "400 11.5px/1.5 var(--font-body)",
+									color: "var(--danger)",
+								}}
+							>
+								{subtitleExportError}
+							</p>
+						) : subtitleExportPath ? (
+							<p
+								style={{
+									margin: 0,
+									font: "400 11.5px/1.5 var(--font-body)",
+									color: "var(--muted)",
+									overflowWrap: "anywhere",
+								}}
+							>
+								{t("captions.exportSavedTo", { path: subtitleExportPath })}
+							</p>
+						) : null}
+					</div>
+				) : null}
 
 				{legacyCaptionAnnotations.length > 0 ? (
 					<div

@@ -221,7 +221,13 @@
 		"noReadableFrames": "Không có khung hình video nào được xuất. Hãy kiểm tra các đoạn có chứa video đọc được trước khi xuất lại.",
 		"cameraEnded": "Không thể xuất đoạn {{clip}}: video camera kết thúc trước khi đoạn này bắt đầu. Hãy ghi lại camera hoặc xóa rãnh camera trước khi xuất.",
 		"cameraUnreadable": "Không thể xuất đoạn {{clip}}: video camera không có khung hình đọc được ở đầu đoạn. Hãy ghi lại camera hoặc xóa rãnh camera trước khi xuất.",
-		"screenUnreadable": "Không thể xuất đoạn {{clip}}: không thể đọc video màn hình ở đầu đoạn. Hãy kiểm tra bản ghi hoặc điều chỉnh đoạn trước khi xuất lại."
+		"screenUnreadable": "Không thể xuất đoạn {{clip}}: không thể đọc video màn hình ở đầu đoạn. Hãy kiểm tra bản ghi hoặc điều chỉnh đoạn trước khi xuất lại.",
+		"preset": "Preset",
+		"exportPresets": {
+			"krukDemo": "KruK Demo",
+			"mailhubGif": "Mail Hub GIF",
+			"instruction1080p": "Instruction 1080p"
+		}
 	},
 	"inspector": {
 		"resetFocusPoint": "Đặt lại điểm lấy nét",

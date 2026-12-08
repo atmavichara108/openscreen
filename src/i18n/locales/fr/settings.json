@@ -244,7 +244,10 @@
 			"minimal": "Minimal",
 			"light": "Clair"
 		},
-		"customize": "Personnaliser"
+		"customize": "Personnaliser",
+		"exportSubtitles": "Export subtitles",
+		"exportNothing": "The captions have no words to write.",
+		"exportSavedTo": "Subtitles saved: {{path}}"
 	},
 	"panes": {
 		"help": "Aide"

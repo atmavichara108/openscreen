@@ -244,7 +244,10 @@
 			"minimal": "Minimální",
 			"light": "Světlý"
 		},
-		"customize": "Upravit"
+		"customize": "Upravit",
+		"exportSubtitles": "Export subtitles",
+		"exportNothing": "The captions have no words to write.",
+		"exportSavedTo": "Subtitles saved: {{path}}"
 	},
 	"panes": {
 		"help": "Nápověda"

@@ -244,7 +244,10 @@
 			"minimal": "Minimalny",
 			"light": "Lekki"
 		},
-		"customize": "Dostosuj"
+		"customize": "Dostosuj",
+		"exportSubtitles": "Export subtitles",
+		"exportNothing": "The captions have no words to write.",
+		"exportSavedTo": "Subtitles saved: {{path}}"
 	},
 	"panes": {
 		"help": "Pomoc"
