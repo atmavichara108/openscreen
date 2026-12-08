@@ -53,7 +53,8 @@
 		"permissionDenied": "Aufnahmeberechtigung verweigert. Bitte erlaube die Bildschirmaufnahme.",
 		"accessibilityAllowAndRetry": "Erlaube OpenScreen den Zugriff auf die Bedienungshilfen und drücke dann erneut auf Aufnehmen, um den Countdown zu starten.",
 		"cursorAccessibilityUnavailable": "Der Bedienungshilfen-Zugriff ist deaktiviert. Die Aufnahme wird fortgesetzt, aber Cursoreffekte können eingeschränkt sein. Aktiviere ihn in den Systemeinstellungen für alle Cursoreffekte.",
-		"selectSource": "Bitte wähle eine Quelle für die Aufnahme"
+		"selectSource": "Bitte wähle eine Quelle für die Aufnahme",
+		"frameRateFellShort": "The recording captured {{achieved}} frames per second instead of {{target}}: the encoder cannot keep up with the screen. The file plays fine, just less smoothly."
 	},
 	"emptyState": {
 		"title": "Kein Projekt geöffnet",

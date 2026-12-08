@@ -3107,6 +3107,11 @@ export function registerIpcHandlers(
 				success: true,
 				path: result.path,
 				session: session_,
+				// Honest numbers for the frame rate actually achieved (инцидент 08.12: файл
+				// объявляет 60, а записалось 18-24). The HUD turns this into a warning; the
+				// renderer knows the rate it asked for and can compare.
+				frames: result.frames,
+				durationMs: result.durationMs,
 				...(result.warning ? { warning: result.warning } : {}),
 				message: "Native Linux recording session stored successfully",
 			};

@@ -53,7 +53,8 @@
 		"permissionDenied": "تم رفض إذن التسجيل. يرجى السماح بتسجيل الشاشة.",
 		"accessibilityAllowAndRetry": "اسمح بوصول تسهيلات الاستخدام لـ OpenScreen، ثم اضغط على التسجيل مرة أخرى لبدء العد التنازلي.",
 		"cursorAccessibilityUnavailable": "إمكانية الوصول غير مفعّلة. سيستمر التسجيل، لكن تأثيرات المؤشر قد تكون محدودة. فعّلها من إعدادات النظام لاستخدام تأثيرات المؤشر كاملة.",
-		"selectSource": "يرجى تحديد مصدر للتسجيل"
+		"selectSource": "يرجى تحديد مصدر للتسجيل",
+		"frameRateFellShort": "The recording captured {{achieved}} frames per second instead of {{target}}: the encoder cannot keep up with the screen. The file plays fine, just less smoothly."
 	},
 	"emptyState": {
 		"title": "لا يوجد مشروع مفتوح",

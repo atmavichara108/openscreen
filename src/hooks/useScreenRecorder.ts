@@ -1058,6 +1058,25 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					return true;
 				}
 
+				// A file whose header says 60 while 24 frames a second were written plays as a
+				// stutter the owner cannot explain (инцидент 08.12). Say it at the moment the take
+				// ends, with the two numbers, instead of letting them meet it in the editor.
+				if (
+					typeof result.frames === "number" &&
+					typeof result.durationMs === "number" &&
+					result.durationMs > 0
+				) {
+					const achieved = (result.frames * 1000) / result.durationMs;
+					if (achieved < TARGET_FRAME_RATE * 0.9) {
+						toast.warning(
+							t("recording.frameRateFellShort", {
+								achieved: Math.round(achieved),
+								target: TARGET_FRAME_RATE,
+							}),
+						);
+					}
+				}
+
 				if (webcamResult.asset && result.path) {
 					const attachResult = await window.electronAPI.attachNativeLinuxWebcamRecording({
 						screenVideoPath: result.path,

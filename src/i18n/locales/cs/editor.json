@@ -53,7 +53,8 @@
 		"permissionDenied": "Oprávnění k nahrávání odepřeno. Povolte prosím záznam obrazovky.",
 		"accessibilityAllowAndRetry": "Povolte přístup k usnadnění pro OpenScreen a poté znovu stiskněte tlačítko nahrávání pro zahájení odpočítávání.",
 		"cursorAccessibilityUnavailable": "Přístup k usnadnění není povolen. Nahrávání bude pokračovat, ale efekty kurzoru mohou být omezené. Pro plné efekty kurzoru jej povolte v Nastavení systému.",
-		"selectSource": "Vyberte prosím zdroj pro nahrávání"
+		"selectSource": "Vyberte prosím zdroj pro nahrávání",
+		"frameRateFellShort": "The recording captured {{achieved}} frames per second instead of {{target}}: the encoder cannot keep up with the screen. The file plays fine, just less smoothly."
 	},
 	"emptyState": {
 		"title": "Žádný projekt není otevřen",

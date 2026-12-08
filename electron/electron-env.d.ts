@@ -283,6 +283,10 @@ interface Window {
 		}>;
 		stopNativeLinuxRecording: (discard?: boolean) => Promise<{
 			success: boolean;
+			/** Frames actually written, and the take's wall clock, so the HUD can warn when the
+			 *  achieved rate fell short of the requested one. */
+			frames?: number;
+			durationMs?: number;
 			path?: string;
 			session?: import("../src/lib/recordingSession").RecordingSession;
 			message?: string;
