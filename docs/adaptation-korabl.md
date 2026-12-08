@@ -94,6 +94,24 @@
    `fetch-onnxruntime.mjs` верхnerəppa знает только win/mac: **добавляю linux-x64**.
    Второе — требует `vulkan-headers` на хосте (зона владельца, команда выдана).
 
+## Процедура сборки пакета (правило после инцидента 08.12)
+
+**electron-builder упаковывает готовый `dist/` — он НЕ собирает рендерер.** После любого
+merge/правки JS обязателен `npm run build-vite` (`tsc && vite build`) ПЕРЕД упаковкой,
+иначе пакет уезжает со старым JS (так первый пакет 2.4 собрался с рендерером от 18.11:
+не было ни `exportCaptions`, ни интерфейса 2.4 — нашла Лаба).
+
+Полная последовательность (проверено 08.12, exit 0):
+
+1. `npm run build-vite` — свежий `dist/` + `dist-electron/`;
+2. сверить, что в `dist-electron/main.js` импорт указывает на новый хеш, а старые
+   хеши убраны из `dist-electron/` (иначе мусор в пакете);
+3. `npm run build:native:linux` (если менялся нативный код; иначе payload от прошлой сборки);
+4. `OPENSCREEN_SYMBOL_FLOOR=host npx electron-builder --linux deb pacman --config.npmRebuild=false --publish never`;
+5. проверить содержимое пакета из `app.asar` (`@electron/asar`): версия, маркеры правок
+   (`Демо КРУК`, «Адаптация под платформу Корабль», `screencasts`), `exportCaptions`;
+6. sha256 helper'а в пакете сверить с диском (`2dc972d4…c635bd` на 2.4.0) — его подписывает приёмка.
+
 ## Открытые ожидания (waits)
 
 - ИПТ (`efbdd574`) — карта возможностей и приоритеты адаптации.
