@@ -560,6 +560,15 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
             code: "x11-capture".to_owned(),
             data: diag,
         });
+        emitter
+            .emit(&Event::Warning {
+                code: "capture-size".to_owned(),
+                message: format!(
+                    "x11 source {source_width}x{source_height} -> written {}x{} (maxHeight {:?})",
+                    out.0, out.1, request.video
+                ),
+            })
+            .ok();
         let (capture, selection) = Capture::start(
             std::path::Path::new(path),
             source_width,

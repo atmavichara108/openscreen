@@ -71,6 +71,9 @@ export interface LinuxCaptureConfig {
 	cursorMode: "metadata" | "embedded";
 	fps: number;
 	bitrate?: number;
+	/** Height written to the file; omitted keeps the capture's own size (see the recording
+	 *  prefs' `outputHeight`). The helper resamples in its converter when this is smaller. */
+	maxHeight?: number;
 	audio: {
 		system: { enabled: boolean };
 		microphone: { enabled: boolean; deviceName?: string; gain: number };
@@ -207,6 +210,7 @@ export class LinuxNativeCaptureSession {
 			video: {
 				fps: this.config.fps,
 				...(this.config.bitrate ? { bitrate: this.config.bitrate } : {}),
+				...(this.config.maxHeight ? { maxHeight: this.config.maxHeight } : {}),
 			},
 			audio: this.config.audio,
 			...(this.config.deferStart ? { deferStart: true } : {}),

@@ -1047,6 +1047,19 @@ fn run<W: Write>(
                                 ]),
                             });
 
+                            emitter
+                                .emit(&Event::Warning {
+                                    code: "capture-size".to_owned(),
+                                    message: format!(
+                                        "source {}x{} -> written {}x{} (maxHeight {:?})",
+                                        width,
+                                        height,
+                                        crate::output_size(config.max_height, width, height).0,
+                                        crate::output_size(config.max_height, width, height).1,
+                                        config.max_height
+                                    ),
+                                })
+                                .ok();
                             match Capture::start(
                                 path,
                                 width,

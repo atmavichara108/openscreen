@@ -2823,6 +2823,7 @@ export function registerIpcHandlers(
 					cursorMode: portalCursorMode(cursorCaptureMode),
 					fps: request.video.fps,
 					...(request.video.bitrate ? { bitrate: request.video.bitrate } : {}),
+					...(request.video.maxHeight ? { maxHeight: request.video.maxHeight } : {}),
 					audio: {
 						system: { enabled: request.audio.system.enabled },
 						microphone: {
@@ -2927,6 +2928,7 @@ export function registerIpcHandlers(
 						cursorMode: portalCursorMode(cursorCaptureMode),
 						fps: request.video.fps,
 						...(request.video.bitrate ? { bitrate: request.video.bitrate } : {}),
+						...(request.video.maxHeight ? { maxHeight: request.video.maxHeight } : {}),
 						audio: {
 							system: { enabled: request.audio.system.enabled },
 							microphone: {
