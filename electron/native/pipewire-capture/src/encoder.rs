@@ -824,22 +824,44 @@ impl VideoEncoder {
                 static ONCE: AtomicBool = AtomicBool::new(false);
                 if !ONCE.swap(true, Ordering::Relaxed) {
                     eprintln!(
-                        "[convert] src_format={src_format} same_size={same_size} out={}x{} src={}x{}",
+                        "[convert] src_format={src_format} same_size={same_size} out={}x{} src={}x{} \
+                         ids: bgr0={} rgb0={} bgra={} rgba={} 0bgr={} 0rgb={}",
                         self.params.out_width,
                         self.params.out_height,
                         self.params.width,
-                        self.params.height
+                        self.params.height,
+                        ff::AV_PIX_FMT_BGR0,
+                        ff::AV_PIX_FMT_RGB0,
+                        ff::AV_PIX_FMT_BGRA,
+                        ff::AV_PIX_FMT_RGBA,
+                        ff::AV_PIX_FMT_0BGR,
+                        ff::AV_PIX_FMT_0RGB
                     );
                 }
             }
-            // BGRA and BGR0 are the two spellings the capture path hands over; both are
-            // 4-byte BGRX with the fourth byte ignored.
-            if same_size
+            // MEASURED AND REJECTED as written (08.12): the scalar loop below came out slower
+            // than libswscale — 21.6 ms against 18.8 ms for a 4K frame, even at opt-level 3
+            // with `target-cpu=x86-64-v2`. The arithmetic is right, the code shape is not: it
+            // needs SIMD (or libyuv) before it can beat the library it was meant to replace.
+            // Kept behind this flag so the next attempt starts from a working reference
+            // instead of a blank file.
+            let use_native_converter = std::env::var("OPENSCREEN_LINUX_NATIVE_CONVERT")
+                .map(|value| value == "1")
+                .unwrap_or(false);
+            if use_native_converter
+                && same_size
                 && (src_format == ff::AV_PIX_FMT_BGR0
                     || src_format == ff::AV_PIX_FMT_RGB0
                     || src_format == ff::AV_PIX_FMT_BGRA
                     || src_format == ff::AV_PIX_FMT_RGBA)
             {
+                {
+                    use std::sync::atomic::{AtomicBool, Ordering};
+                    static NATIVE_ONCE: AtomicBool = AtomicBool::new(false);
+                    if !NATIVE_ONCE.swap(true, Ordering::Relaxed) {
+                        eprintln!("[convert] native path taken");
+                    }
+                }
                 native_bgrx_to_nv12(
                     pixels.as_ptr(),
                     stride,

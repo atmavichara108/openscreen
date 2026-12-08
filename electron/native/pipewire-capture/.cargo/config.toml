@@ -1,0 +1,6 @@
+# Baseline that every x86-64 CPU of the last decade has (SSE4.2/POPCNT): enough for the
+# compiler to vectorise the frame converter, while still starting on machines older than this
+# one. `native` would be faster and would refuse to run anywhere else — not a trade a package
+# can make.
+[build]
+rustflags = ["-C", "target-cpu=x86-64-v2"]

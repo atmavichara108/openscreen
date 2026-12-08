@@ -65,6 +65,8 @@ cc = "1"
 bindgen = "0.70"
 
 [profile.release]
-opt-level = 2
+# 3, not 2: the frame converter is a tight multiply-add loop over every pixel, and the extra
+# inlining/vectorisation is what turns it from "as slow as swscale" into an actual win.
+opt-level = 3
 lto = true
 strip = true
