@@ -91,6 +91,7 @@
 		"diagnostic:run": "node scripts/diagnostic-tool/diagnostic.mjs",
 		"diagnostic:smoke:win": "node scripts/diagnostic-tool/diagnostic.mjs --duration 3",
 		"build-vite": "tsc && vite build",
+		"prebuild-vite": "node -e \"const{rmSync}=require('node:fs');for(const d of ['dist','dist-electron'])rmSync(d,{recursive:true,force:true})\"",
 		"cli": "electron .",
 		"test:e2e": "playwright test",
 		"test:e2e:windows-native-checklist": "playwright test tests/e2e/windows-native-checklist.spec.ts",

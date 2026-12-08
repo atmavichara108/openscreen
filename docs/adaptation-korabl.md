@@ -103,9 +103,13 @@ merge/правки JS обязателен `npm run build-vite` (`tsc && vite bu
 
 Полная последовательность (проверено 08.12, exit 0):
 
-1. `npm run build-vite` — свежий `dist/` + `dist-electron/`;
-2. сверить, что в `dist-electron/main.js` импорт указывает на новый хеш, а старые
-   хеши убраны из `dist-electron/` (иначе мусор в пакете);
+1. `npm run build-vite` — свежий `dist/` + `dist-electron/`. Скрипт **сам очищает**
+   оба каталога (`prebuild-vite` в package.json): без этого `dist-electron/` копил
+   main-чанки от прошлых сборок (их нашла Лаба 08.12 — 14 МБ при нужных 4,9 МБ,
+   и сверка хешей легко попадала не в тот файл);
+2. сверить, что в `dist-electron/main.js` импорт указывает на новый хеш main-чанка, а
+   лишних чанков нет (теперь это гарантирует `prebuild-vite`; ручная проверка — от
+   подмены хешей при сверке с пакетом);
 3. `npm run build:native:linux` (если менялся нативный код; иначе payload от прошлой сборки);
 4. `OPENSCREEN_SYMBOL_FLOOR=host npx electron-builder --linux deb pacman --config.npmRebuild=false --publish never`;
 5. проверить содержимое пакета из `app.asar` (`@electron/asar`): версия, маркеры правок
