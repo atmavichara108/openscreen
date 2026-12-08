@@ -195,6 +195,17 @@ impl<W: Write> Emitter<W> {
         Self { out, debug }
     }
 
+    /// An informational event carried on the `debug` variant: the ones whose absence costs a
+    /// session of guesswork (which import path the capture took) are emitted through here, so
+    /// no environment variable stands between a diagnosis and the log.
+    pub fn emit_info(&mut self, event: &Event) -> io::Result<()> {
+        let gate = self.debug;
+        self.debug = true;
+        let result = self.emit(event);
+        self.debug = gate;
+        result
+    }
+
     /// `debug` events are dropped unless OPENSCREEN_PIPEWIRE_DEBUG was set.
     pub fn emit(&mut self, event: &Event) -> io::Result<()> {
         if matches!(event, Event::Debug { .. }) && !self.debug {

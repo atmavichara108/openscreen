@@ -801,12 +801,21 @@ fn run<W: Write>(
     let prefer_dmabuf = frames.is_some()
         && crate::dmabuf_import::available()
         && encoder::forced_allows_dmabuf(config.forced_encoder);
-    if frames.is_some() {
-        let _ = emitter.emit(&Event::Debug {
-            code: "dmabuf-import".to_owned(),
-            data: json_map([("available", prefer_dmabuf.into())]),
-        });
-    }
+    // Emitted unconditionally, and OUTSIDE the debug gate: whether the zero-copy import path
+    // was taken decides the whole frame budget (shm costs convert+upload, measured at 25 ms on
+    // 4K), and both sides spent a session guessing at it because the only signal was a debug
+    // event that never arrived (инцидент 08.12, Лабы письмо 1208). One line per recording.
+    let _ = emitter.emit_info(&Event::Debug {
+        code: "dmabuf-import".to_owned(),
+        data: json_map([
+            ("available", prefer_dmabuf.into()),
+            ("frames", frames.is_some().into()),
+            (
+                "forced_allows_dmabuf",
+                crate::encoder::forced_allows_dmabuf(config.forced_encoder).into(),
+            ),
+        ]),
+    });
     let mut capture: Option<Capture> = None;
     // Started before the portal picker so the streams are warm and the graph
     // has settled by the time the first video frame arrives. Everything they
