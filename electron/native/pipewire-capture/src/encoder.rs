@@ -2169,12 +2169,19 @@ unsafe fn native_bgrx_to_nv12(
 
 #[inline]
 unsafe fn sample_bgrx(row: *const u8, col: usize, blue_first: bool) -> (i32, i32, i32) {
-    let px = row.add(col * 4);
-    let (a, b, c) = (i32::from(*px), i32::from(*px.add(1)), i32::from(*px.add(2)));
+    // One 32-bit load instead of three byte loads: the three-byte form was what kept the
+    // 1:1 path at 11.2 ms when the same arithmetic took 7.5 ms with a word read
+    // (приёмка 09.12: требование convert ≤ 9 мс на 4K).
+    let word = std::ptr::read_unaligned(row.add(col * 4) as *const u32);
+    let (b0, g0, r0) = (
+        i32::from((word & 0xff) as u8),
+        i32::from(((word >> 8) & 0xff) as u8),
+        i32::from(((word >> 16) & 0xff) as u8),
+    );
     if blue_first {
-        (c, b, a)
+        (r0, g0, b0)
     } else {
-        (a, b, c)
+        (b0, g0, r0)
     }
 }
 
