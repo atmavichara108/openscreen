@@ -121,13 +121,22 @@ struct Desktop {
     width: u16,
     height: u16,
     shm: Option<Shm>,
+    /// Size written to the file, when the app asked for a smaller frame than the source.
+    /// Reading a 1920×1080 pixmap instead of the full 4K screen costs an eighth of the bytes
+    /// over X11 — the read+copy counter measured 12.7 ms for the full frame, which is 76% of
+    /// the 60 fps budget before any conversion (приёмка 09.12).
+    output: Option<(u16, u16)>,
     /// A window source whose own contents XComposite keeps off screen, so
     /// overlapping windows never reach the frame. Without it, the root.
     composite: bool,
 }
 
 impl Desktop {
-    fn open(source: Option<Source>, recording: bool) -> Result<Self, String> {
+    fn open(
+        source: Option<Source>,
+        recording: bool,
+        output: Option<(u16, u16)>,
+    ) -> Result<Self, String> {
         let (connection, screen_index) = x11rb::connect(None).map_err(|e| e.to_string())?;
         let screen = &connection.setup().roots[screen_index];
         let root = screen.root;
@@ -223,6 +232,7 @@ impl Desktop {
             height,
             shm,
             composite,
+            output,
         })
     }
 
@@ -499,7 +509,11 @@ fn paint_cursor(frame: &mut shim::Frame, cursor: &GetCursorImageReply, origin: (
 }
 
 pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), String> {
-    let desktop = Desktop::open(request.source.clone(), request.output_path.is_some())?;
+    let desktop = Desktop::open(
+        request.source.clone(),
+        request.output_path.is_some(),
+        None,
+    )?;
     let cursor_mode = request.cursor_mode()?;
     let mut emit = |event: &Event| emitter.emit(event).map_err(|e| e.to_string());
     emit(&Event::Ready {
