@@ -2130,10 +2130,14 @@ fn luma_of(r: i32, g: i32, b: i32) -> u8 {
 
 #[inline]
 fn chroma_u_of(r: i32, g: i32, b: i32) -> u8 {
-    ((-38 * r - 74 * g + 112 * b + 128) >> 8).clamp(-128, 127) as i8 as u8
+    // BT.601 U, then the +128 that makes it unsigned. Without that offset the value is a
+    // SIGNED difference around zero: `as u8` turns every negative into 240+, which painted
+    // recordings flat blue and pulled green down (Лабы замер: B +186, G −25, приёмка 09.12).
+    (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128).clamp(0, 255) as u8
 }
 
 #[inline]
 fn chroma_v_of(r: i32, g: i32, b: i32) -> u8 {
-    ((112 * r - 94 * g - 18 * b + 128) >> 8).clamp(-128, 127) as i8 as u8
+    // Same offset as U — see `chroma_u_of`.
+    (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128).clamp(0, 255) as u8
 }
