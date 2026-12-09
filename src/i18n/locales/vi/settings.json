@@ -247,7 +247,9 @@
 		"customize": "Tùy chỉnh",
 		"exportSubtitles": "Export subtitles",
 		"exportNothing": "The captions have no words to write.",
-		"exportSavedTo": "Subtitles saved: {{path}}"
+		"exportSavedTo": "Subtitles saved: {{path}}",
+		"importAudioSource": "Captions from an audio file…",
+		"importAudioFailed": "Could not add the audio file as a captions source."
 	},
 	"panes": {
 		"help": "Trợ giúp"

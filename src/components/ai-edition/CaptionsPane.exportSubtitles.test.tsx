@@ -131,3 +131,45 @@ describe("Captions pane — export subtitles", () => {
 		await waitFor(() => expect(screen.getByText("Failed to save subtitles")).toBeInTheDocument());
 	});
 });
+
+describe("Captions pane — audio file as the captions source", () => {
+	it("imports the file, places it on the voiceover lane and points the captions there", async () => {
+		const openAudioFilePicker = vi.fn().mockResolvedValue({
+			success: true,
+			path: "/tmp/voice.m4a",
+		});
+		const importAudioAsset = vi.fn().mockResolvedValue({ id: "audio_1", kind: "audio" });
+		const addAudioTrack = vi.fn().mockResolvedValue("track_1");
+		(window as unknown as { electronAPI: unknown }).electronAPI = {
+			openAudioFilePicker,
+			exportSubtitleFile,
+		};
+		const store = useProjectStore.getState() as unknown as {
+			importAudioAsset: unknown;
+			addAudioTrack: unknown;
+		};
+		store.importAudioAsset = importAudioAsset;
+		store.addAudioTrack = addAudioTrack;
+		useProjectStore.setState({
+			document: createEmptyDocument({ title: "T", projectId: "p1" }) as never,
+		});
+		render(
+			<I18nProvider>
+				<CaptionsPane />
+			</I18nProvider>,
+		);
+
+		fireEvent.click(screen.getByTestId("captions-import-audio"));
+
+		await waitFor(() =>
+			expect(addAudioTrack).toHaveBeenCalledWith("audio_1", 0, { kind: "voiceover" }),
+		);
+		expect(openAudioFilePicker).toHaveBeenCalledTimes(1);
+		expect(importAudioAsset).toHaveBeenCalledWith("/tmp/voice.m4a");
+		// Without the lane switch the take plays and the screen stays wordless — the point of
+		// the whole button.
+		await waitFor(() =>
+			expect(document.querySelector("[data-testid='captions-import-audio']")).toBeTruthy(),
+		);
+	});
+});

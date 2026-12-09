@@ -175,6 +175,34 @@ export function CaptionsPane({ onClose }: { onClose?: () => void } = {}) {
 	// formats are computed here and the save dialog only decides which one is written (by the
 	// extension). "" means what the captions show, "transcript" the transcript's own words,
 	// anything else that translation layer — the same three cases `exportCaptions` takes.
+	// P2-5 — captions from a voice file: import it, place it on the voiceover lane and point
+	// the captions there. Until this existed the only way was the MCP `addAudio` tool, i.e.
+	// an agent, not the person in front of the app.
+	const [audioImport, setAudioImport] = useState<"idle" | "busy">("idle");
+	const [audioImportError, setAudioImportError] = useState<string | null>(null);
+	const importCaptionsAudio = async () => {
+		setAudioImport("busy");
+		setAudioImportError(null);
+		try {
+			const picked = await window.electronAPI?.openAudioFilePicker?.();
+			if (!picked?.success || !picked.path) {
+				if (!picked?.canceled && picked?.message) setAudioImportError(picked.message);
+				return;
+			}
+			const store = useProjectStore.getState();
+			const asset = await store.importAudioAsset(picked.path);
+			if (!asset) throw new Error(t("captions.importAudioFailed"));
+			const trackId = await store.addAudioTrack(asset.id, 0, { kind: "voiceover" });
+			if (!trackId) throw new Error(t("captions.importAudioFailed"));
+			// The captions read the lane they are pointed at, and a voice file is not a clip:
+			// without this the imported take plays and stays silent on screen.
+			await set({ captionLane: "voiceover", enabled: true });
+		} catch (error) {
+			setAudioImportError(error instanceof Error ? error.message : String(error));
+		} finally {
+			setAudioImport("idle");
+		}
+	};
 	const [subtitleExport, setSubtitleExport] = useState<"idle" | "busy">("idle");
 	const [subtitleExportError, setSubtitleExportError] = useState<string | null>(null);
 	const [subtitleExportPath, setSubtitleExportPath] = useState<string | null>(null);
@@ -402,6 +430,57 @@ export function CaptionsPane({ onClose }: { onClose?: () => void } = {}) {
 								: t("captions.hiddenHint"))}
 					</p>
 				)}
+
+				{/* P2-5: a voice file as the captions' source. Shown even without a transcript —
+				    that is exactly the case it exists for. */}
+				{hasDocument ? (
+					<div
+						style={{
+							margin: "0 var(--sp-4) 12px",
+							display: "flex",
+							flexDirection: "column",
+							gap: 6,
+						}}
+					>
+						<button
+							type="button"
+							data-testid="captions-import-audio"
+							disabled={disabled || audioImport === "busy"}
+							onClick={() => void importCaptionsAudio()}
+							style={{
+								display: "inline-flex",
+								alignItems: "center",
+								justifyContent: "center",
+								gap: 6,
+								padding: "8px 10px",
+								border: "1px solid var(--border)",
+								borderRadius: 8,
+								background: "var(--surface-2)",
+								color: "var(--fg)",
+								font: "500 12px/1 var(--font-body)",
+								cursor: disabled ? "default" : "pointer",
+							}}
+						>
+							{audioImport === "busy" ? (
+								<Loader2 size={14} className="animate-spin" />
+							) : (
+								<Languages size={14} />
+							)}
+							{t("captions.importAudioSource")}
+						</button>
+						{audioImportError ? (
+							<p
+								style={{
+									margin: 0,
+									font: "400 11.5px/1.5 var(--font-body)",
+									color: "var(--danger)",
+								}}
+							>
+								{audioImportError}
+							</p>
+						) : null}
+					</div>
+				) : null}
 
 				{/* P0-2: the file the burn-in cannot give you. Both formats are built from the same
 				    cues the captions draw, so the .srt says what the video says — at the same

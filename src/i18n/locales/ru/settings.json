@@ -247,7 +247,9 @@
 		"customize": "Настроить",
 		"exportSubtitles": "Экспорт субтитров",
 		"exportNothing": "В субтитрах нет слов для выгрузки.",
-		"exportSavedTo": "Субтитры сохранены: {{path}}"
+		"exportSavedTo": "Субтитры сохранены: {{path}}",
+		"importAudioSource": "Субтитры из аудиофайла…",
+		"importAudioFailed": "Не удалось добавить аудио как источник субтитров."
 	},
 	"panes": {
 		"help": "Справка"
