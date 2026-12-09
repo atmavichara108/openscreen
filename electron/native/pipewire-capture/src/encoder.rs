@@ -852,6 +852,30 @@ impl VideoEncoder {
                 .map(|value| value == "1")
                 .unwrap_or(false);
             if use_native_converter
+                && self.params.out_width * 2 == self.params.width
+                && self.params.out_height * 2 == self.params.height
+                && (src_format == ff::AV_PIX_FMT_BGR0
+                    || src_format == ff::AV_PIX_FMT_RGB0
+                    || src_format == ff::AV_PIX_FMT_BGRA
+                    || src_format == ff::AV_PIX_FMT_RGBA)
+            {
+                native_bgrx_to_nv12_half(
+                    pixels.as_ptr(),
+                    stride,
+                    self.params.width as usize,
+                    self.params.height as usize,
+                    src_format != ff::AV_PIX_FMT_RGB0 && src_format != ff::AV_PIX_FMT_RGBA,
+                    (*self.sw_frame).data.as_mut_ptr(),
+                    (*self.sw_frame).linesize.as_ptr(),
+                );
+                self.stats.convert_ns += convert_started.elapsed().as_nanos();
+                if !self.hw_staged.is_null() {
+                    ff::av_frame_free(&mut self.hw_staged);
+                }
+                self.staged = true;
+                return Ok(());
+            }
+            if use_native_converter
                 && same_size
                 && (src_format == ff::AV_PIX_FMT_BGR0
                     || src_format == ff::AV_PIX_FMT_RGB0
@@ -2203,4 +2227,97 @@ fn chroma_u_of(r: i32, g: i32, b: i32) -> u8 {
 fn chroma_v_of(r: i32, g: i32, b: i32) -> u8 {
     // Same offset as U — see `chroma_u_of`.
     (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128).clamp(0, 255) as u8
+}
+
+/// 2:1 box downsample, RGB→NV12: one 4×4 source block per output 2×2 quad, each pixel read
+/// once as a 32-bit word. The generic loop in `native_bgrx_to_nv12` reads the block per output
+/// pixel and divides per sample, which measured 15.6 ms at 1080p — twice the budget for 54 fps.
+#[allow(clippy::too_many_arguments)]
+unsafe fn native_bgrx_to_nv12_half(
+    src: *const u8,
+    stride: usize,
+    width: usize,
+    height: usize,
+    blue_first: bool,
+    planes: *mut *mut u8,
+    linesizes: *const i32,
+) {
+    let out_width = width / 2;
+    let out_height = height / 2;
+    let y_plane = *planes;
+    let uv_plane = *planes.add(1);
+    let y_stride = *linesizes as usize;
+    let uv_stride = *linesizes.add(1) as usize;
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(8)
+        .max(1);
+    let quad_rows = out_height / 2;
+    let per_worker = quad_rows.div_ceil(workers).max(1);
+    let src_addr = src as usize;
+    let y_addr = y_plane as usize;
+    let uv_addr = uv_plane as usize;
+    std::thread::scope(|scope| {
+        for worker in 0..workers {
+            let first = worker * per_worker;
+            if first >= quad_rows {
+                break;
+            }
+            let last = (first + per_worker).min(quad_rows);
+            scope.spawn(move || {
+                let src = src_addr as *const u8;
+                let y_plane = y_addr as *mut u8;
+                let uv_plane = uv_addr as *mut u8;
+                for quad in first..last {
+                    // Four source rows feed two output rows; the chroma pair averages all 16.
+                    let rows = [
+                        src.add((quad * 4).min(height - 1) * stride),
+                        src.add((quad * 4 + 1).min(height - 1) * stride),
+                        src.add((quad * 4 + 2).min(height - 1) * stride),
+                        src.add((quad * 4 + 3).min(height - 1) * stride),
+                    ];
+                    let uv_row = uv_plane.add(quad * uv_stride);
+                    let mut out_col = 0usize;
+                    while out_col + 1 < out_width {
+                        let mut luma = [[0u8; 2]; 2];
+                        let (mut r_all, mut g_all, mut b_all) = (0i32, 0i32, 0i32);
+                        for block_row in 0..2 {
+                            for block_col in 0..2 {
+                                let col = (out_col + block_col) * 2;
+                                let mut r_sum = 0i32;
+                                let mut g_sum = 0i32;
+                                let mut b_sum = 0i32;
+                                for row_index in 0..2 {
+                                    let row = rows[block_row * 2 + row_index];
+                                    let (r0, g0, b0) = sample_bgrx(row, col, blue_first);
+                                    let (r1, g1, b1) = sample_bgrx(row, col + 1, blue_first);
+                                    r_sum += r0 + r1;
+                                    g_sum += g0 + g1;
+                                    b_sum += b0 + b1;
+                                }
+                                luma[block_row][block_col] =
+                                    luma_of(r_sum >> 2, g_sum >> 2, b_sum >> 2);
+                                r_all += r_sum;
+                                g_all += g_sum;
+                                b_all += b_sum;
+                            }
+                        }
+                        for block_row in 0..2 {
+                            let out_row = quad * 2 + block_row;
+                            if out_row >= out_height {
+                                break;
+                            }
+                            let y_row = y_plane.add(out_row * y_stride);
+                            *y_row.add(out_col) = luma[block_row][0];
+                            *y_row.add(out_col + 1) = luma[block_row][1];
+                        }
+                        *uv_row.add(out_col) = chroma_u_of(r_all >> 4, g_all >> 4, b_all >> 4);
+                        *uv_row.add(out_col + 1) = chroma_v_of(r_all >> 4, g_all >> 4, b_all >> 4);
+                        out_col += 2;
+                    }
+                }
+            });
+        }
+    });
 }
