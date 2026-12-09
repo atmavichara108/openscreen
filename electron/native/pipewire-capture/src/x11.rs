@@ -269,12 +269,15 @@ impl Desktop {
             .map(|f| f.id)
             .ok_or_else(|| format!("no direct PictFormat at depth {depth}"))?;
 
+        eprintln!("[xrender] step 1 formats ok, depth={depth}");
         let pixmap = conn.generate_id().map_err(|e| e.to_string())?;
         conn.create_pixmap(depth, pixmap, self.root, out_w, out_h)
             .map_err(|e| e.to_string())?;
+        eprintln!("[xrender] step 2 pixmap created");
         let src_picture = conn.generate_id().map_err(|e| e.to_string())?;
         conn.render_create_picture(src_picture, drawable, format, &Default::default())
             .map_err(|e| e.to_string())?;
+        eprintln!("[xrender] step 3 src picture");
         let dst_picture = conn.generate_id().map_err(|e| e.to_string())?;
         conn.render_create_picture(dst_picture, pixmap, format, &Default::default())
             .map_err(|e| e.to_string())?;
@@ -283,6 +286,10 @@ impl Desktop {
         let scale = |src: u16, dst: u16| -> i32 {
             (((u32::from(src)) << 16) / u32::from(dst).max(1)) as i32
         };
+        let skip_transform = std::env::var("OPENSCREEN_X11_SCALED_1TO1")
+            .map(|value| value == "1")
+            .unwrap_or(false);
+        if !skip_transform {
         conn.render_set_picture_transform(
             src_picture,
             Transform {
@@ -298,6 +305,7 @@ impl Desktop {
             },
         )
         .map_err(|e| e.to_string())?;
+        }
         conn.render_set_picture_filter(src_picture, b"bilinear", &[])
             .map_err(|e| e.to_string())?;
         conn.render_composite(
@@ -315,7 +323,9 @@ impl Desktop {
             out_h,
         )
         .map_err(|e| e.to_string())?;
+        eprintln!("[xrender] step 4 composite issued");
         conn.flush().map_err(|e| e.to_string())?;
+        eprintln!("[xrender] step 5 flushed");
 
         let shm = self
             .shm
