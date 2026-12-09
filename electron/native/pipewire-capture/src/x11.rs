@@ -254,6 +254,7 @@ impl Desktop {
         (out_w, out_h): (u16, u16),
         pixels: &mut [u8],
     ) -> Result<(), String> {
+        eprintln!("[xrender] read_scaled entered {out_w}x{out_h} from {width}x{height}");
         use x11rb::protocol::render::{ConnectionExt as _, PictOp, PictType, Transform};
         let conn = &self.connection;
         let depth = conn.setup().roots[0].root_depth;
@@ -308,60 +309,69 @@ impl Desktop {
         }
         conn.render_set_picture_filter(src_picture, b"bilinear", &[])
             .map_err(|e| e.to_string())?;
-        conn.render_composite(
-            PictOp::SRC,
-            src_picture,
-            x11rb::NONE,
-            dst_picture,
-            x.max(0),
-            y.max(0),
-            0,
-            0,
-            0,
-            0,
-            out_w,
-            out_h,
-        )
-        .map_err(|e| e.to_string())?;
-        eprintln!("[xrender] step 4 composite issued");
+        if std::env::var("OPENSCREEN_X11_SCALED_SKIP_COMPOSITE")
+            .map(|value| value == "1")
+            .unwrap_or(false)
+        {
+            eprintln!("[xrender] composite SKIPPED for isolation");
+        } else {
+            conn.render_composite(
+                PictOp::SRC,
+                src_picture,
+                x11rb::NONE,
+                dst_picture,
+                x.max(0),
+                y.max(0),
+                0,
+                0,
+                0,
+                0,
+                out_w,
+                out_h,
+            )
+            .map_err(|e| e.to_string())?;
+            eprintln!("[xrender] step 4 composite issued");
+        }
         conn.flush().map_err(|e| e.to_string())?;
         eprintln!("[xrender] step 5 flushed");
 
-        let shm = self
-            .shm
-            .as_ref()
-            .ok_or_else(|| "no shared memory segment for the scaled read".to_owned())?;
-        conn.shm_get_image(
-            pixmap,
-            0,
-            0,
-            out_w,
-            out_h,
-            u32::MAX,
-            x11rb::protocol::xproto::ImageFormat::Z_PIXMAP.into(),
-            shm.seg,
-            0,
-        )
-        .map_err(|e| e.to_string())?
-        .reply()
-        .map_err(|e| e.to_string())?;
-
+        // `shm_get_image` on a PIXMAP crashes the helper (SIGSEGV inside the request's reply
+        // handling, isolated by skipping the composite entirely). A plain `GetImage` carries
+        // the bytes in its reply instead: 8 MB for a 1080p frame against 33 MB for the full
+        // 4K one — most of the win, without the crash.
+        eprintln!("[xrender] step 6 requesting image");
+        let image_reply = conn
+            .get_image(
+                x11rb::protocol::xproto::ImageFormat::Z_PIXMAP,
+                pixmap,
+                0,
+                0,
+                out_w,
+                out_h,
+                u32::MAX,
+            )
+            .map_err(|e| e.to_string())?
+            .reply()
+            .map_err(|e| e.to_string())?;
+        eprintln!("[xrender] step 7 image reply {} bytes", image_reply.data.len());
         let row = usize::from(out_w) * 4;
-        // Written tight at the OUTPUT width: the caller truncates the staging buffer to that
-        // size, so a full-size row pitch here runs off its end (SIGSEGV on the first frame).
         let stride = row;
         let len = row * usize::from(out_h);
+        if image_reply.data.len() < len {
+            return Err(format!(
+                "X11 returned {} bytes for a {}x{} scaled image",
+                image_reply.data.len(),
+                out_w,
+                out_h
+            ));
+        }
         if pixels.len() < len {
             return Err("scaled frame does not fit the staging buffer".to_owned());
         }
-        // SAFETY: the reply is in, so the server has finished writing the segment.
-        let source = unsafe { std::slice::from_raw_parts(shm.ptr, len) };
-        // Rows are tighter than the full-size stride: place them at the same row pitch the
-        // converter expects, so the rest of the pipeline needs no special case.
         for row_index in 0..usize::from(out_h) {
             let from = row_index * row;
             let to = row_index * stride;
-            pixels[to..to + row].copy_from_slice(&source[from..from + row]);
+            pixels[to..to + row].copy_from_slice(&image_reply.data[from..from + row]);
         }
         let _ = conn.free_pixmap(pixmap);
         Ok(())
@@ -664,6 +674,7 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
         // (SIGSEGV) and is kept only for the next debugging pass. `OPENSCREEN_X11_SCALED=1`
         // opts in; until it survives a recording it must not be anyone's default.
         if std::env::var("OPENSCREEN_X11_SCALED").map(|v| v == "1").unwrap_or(false) {
+            eprintln!("[xrender] scaled path enabled by env");
             request
                 .video
                 .as_ref()
