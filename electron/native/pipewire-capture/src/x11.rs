@@ -135,7 +135,7 @@ impl Desktop {
     fn open(
         source: Option<Source>,
         recording: bool,
-        output: Option<(u16, u16)>,
+        max_height: Option<u16>,
     ) -> Result<Self, String> {
         let (connection, screen_index) = x11rb::connect(None).map_err(|e| e.to_string())?;
         let screen = &connection.setup().roots[screen_index];
@@ -222,6 +222,14 @@ impl Desktop {
         if width < 2 || height < 2 {
             return Err("The selected X11 source is too small to record".into());
         }
+        let output = max_height
+            .filter(|limit| *limit >= 120)
+            .filter(|limit| *limit < height)
+            .map(|limit| {
+                let scaled_width = ((u32::from(width) * u32::from(limit)) / u32::from(height).max(1))
+                    .max(2) as u16;
+                (scaled_width & !1, limit & !1)
+            });
         let shm = Shm::open(&connection, usize::from(width) * usize::from(height) * 4);
         Ok(Self {
             connection,
@@ -234,6 +242,119 @@ impl Desktop {
             composite,
             output,
         })
+    }
+
+    /// Reads the source region already scaled down, by asking the X server to composite it into
+    /// a smaller pixmap and reading that. The full 4K frame costs 12.7 ms of read+copy, most of
+    /// it bytes on the wire; a 1920×1080 pixmap is an eighth of them (приёмка 09.12).
+    fn read_scaled(
+        &self,
+        drawable: u32,
+        (x, y, width, height): (i16, i16, u16, u16),
+        (out_w, out_h): (u16, u16),
+        pixels: &mut [u8],
+    ) -> Result<(), String> {
+        use x11rb::protocol::render::{ConnectionExt as _, PictOp, PictType, Transform};
+        let conn = &self.connection;
+        let depth = conn.setup().roots[0].root_depth;
+        let formats = conn
+            .render_query_pict_formats()
+            .map_err(|e| e.to_string())?
+            .reply()
+            .map_err(|e| e.to_string())?;
+        let format = formats
+            .formats
+            .iter()
+            .find(|f| f.depth == depth && f.type_ == PictType::DIRECT)
+            .map(|f| f.id)
+            .ok_or_else(|| format!("no direct PictFormat at depth {depth}"))?;
+
+        let pixmap = conn.generate_id().map_err(|e| e.to_string())?;
+        conn.create_pixmap(depth, pixmap, self.root, out_w, out_h)
+            .map_err(|e| e.to_string())?;
+        let src_picture = conn.generate_id().map_err(|e| e.to_string())?;
+        conn.render_create_picture(src_picture, drawable, format, &Default::default())
+            .map_err(|e| e.to_string())?;
+        let dst_picture = conn.generate_id().map_err(|e| e.to_string())?;
+        conn.render_create_picture(dst_picture, pixmap, format, &Default::default())
+            .map_err(|e| e.to_string())?;
+
+        // 16.16 fixed point: the source region is `width` px wide, the output `out_w`.
+        let scale = |src: u16, dst: u16| -> i32 {
+            (((u32::from(src)) << 16) / u32::from(dst).max(1)) as i32
+        };
+        conn.render_set_picture_transform(
+            src_picture,
+            Transform {
+                matrix11: scale(width, out_w),
+                matrix12: 0,
+                matrix13: 0,
+                matrix21: 0,
+                matrix22: scale(height, out_h),
+                matrix23: 0,
+                matrix31: 0,
+                matrix32: 0,
+                matrix33: 1 << 16,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        conn.render_set_picture_filter(src_picture, b"bilinear", &[])
+            .map_err(|e| e.to_string())?;
+        conn.render_composite(
+            PictOp::SRC,
+            src_picture,
+            x11rb::NONE,
+            dst_picture,
+            x.max(0),
+            y.max(0),
+            0,
+            0,
+            0,
+            0,
+            out_w,
+            out_h,
+        )
+        .map_err(|e| e.to_string())?;
+        conn.flush().map_err(|e| e.to_string())?;
+
+        let shm = self
+            .shm
+            .as_ref()
+            .ok_or_else(|| "no shared memory segment for the scaled read".to_owned())?;
+        conn.shm_get_image(
+            pixmap,
+            0,
+            0,
+            out_w,
+            out_h,
+            u32::MAX,
+            x11rb::protocol::xproto::ImageFormat::Z_PIXMAP.into(),
+            shm.seg,
+            0,
+        )
+        .map_err(|e| e.to_string())?
+        .reply()
+        .map_err(|e| e.to_string())?;
+
+        let row = usize::from(out_w) * 4;
+        // Written tight at the OUTPUT width: the caller truncates the staging buffer to that
+        // size, so a full-size row pitch here runs off its end (SIGSEGV on the first frame).
+        let stride = row;
+        let len = row * usize::from(out_h);
+        if pixels.len() < len {
+            return Err("scaled frame does not fit the staging buffer".to_owned());
+        }
+        // SAFETY: the reply is in, so the server has finished writing the segment.
+        let source = unsafe { std::slice::from_raw_parts(shm.ptr, len) };
+        // Rows are tighter than the full-size stride: place them at the same row pitch the
+        // converter expects, so the rest of the pipeline needs no special case.
+        for row_index in 0..usize::from(out_h) {
+            let from = row_index * row;
+            let to = row_index * stride;
+            pixels[to..to + row].copy_from_slice(&source[from..from + row]);
+        }
+        let _ = conn.free_pixmap(pixmap);
+        Ok(())
     }
 
     fn kind(&self) -> String {
@@ -309,6 +430,11 @@ impl Desktop {
             let Some((drawable, (x, y, width, height), origin)) = region else {
                 return Ok(());
             };
+            if let Some((out_w, out_h)) = self.output {
+                if (out_w, out_h) != (width, height) {
+                    return self.read_scaled(drawable, (x, y, width, height), (out_w, out_h), &mut pixels);
+                }
+            }
             let row = usize::from(width) * 4;
             let len = row * usize::from(height);
             let fallback;
@@ -376,11 +502,23 @@ impl Desktop {
                 eprintln!("[x11-read] X11 read+copy: {avg_ms:.2} ms/frame avg over {frames} frames");
             }
         }
+        // A scaled read leaves the frame at the OUTPUT size, packed tighter: the converter and
+        // the encoder both take their geometry from this struct, so it must describe what is in
+        // `pixels`, not the screen it came from.
+        let (frame_stride, frame_width, frame_height) = match self.output {
+            Some((out_w, out_h)) if (out_w, out_h) != (self.width, self.height) => (
+                usize::from(out_w) * 4,
+                out_w,
+                out_h,
+            ),
+            _ => (stride, self.width, self.height),
+        };
+        pixels.truncate(frame_stride * usize::from(frame_height));
         Ok(shim::Frame {
             pixels,
-            stride,
-            width: self.width.into(),
-            height: self.height.into(),
+            stride: frame_stride,
+            width: frame_width.into(),
+            height: frame_height.into(),
             video_format: shim::constants().video_format_bgrx,
             crop: shim::CropRect {
                 x: 0,
@@ -512,7 +650,19 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
     let desktop = Desktop::open(
         request.source.clone(),
         request.output_path.is_some(),
-        None,
+        // OFF by default: the XRender path below crashes the helper on its first frame
+        // (SIGSEGV) and is kept only for the next debugging pass. `OPENSCREEN_X11_SCALED=1`
+        // opts in; until it survives a recording it must not be anyone's default.
+        if std::env::var("OPENSCREEN_X11_SCALED").map(|v| v == "1").unwrap_or(false) {
+            request
+                .video
+                .as_ref()
+                .and_then(|video| video.max_height)
+                .filter(|height| *height >= 120 && *height <= 4320)
+                .map(|height| height as u16)
+        } else {
+            None
+        },
     )?;
     let cursor_mode = request.cursor_mode()?;
     let mut emit = |event: &Event| emitter.emit(event).map_err(|e| e.to_string());
