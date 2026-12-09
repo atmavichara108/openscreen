@@ -845,12 +845,14 @@ impl VideoEncoder {
             // needs SIMD (or libyuv) before it can beat the library it was meant to replace.
             // Kept behind this flag so the next attempt starts from a working reference
             // instead of a blank file.
-            // On by default since the thread split landed: measured 7.4 ms against swscale's
-            // 18.8 on a 4K frame (see native_bgrx_to_nv12). `=0` turns it off for a diagnosis.
+            // OFF by default until the colour check passes: a recording that comes out blue is
+            // worse than one that comes out slower, and the owner records with defaults.
+            // `=1` opts in for measurement and for the acceptance runs.
             let use_native_converter = std::env::var("OPENSCREEN_LINUX_NATIVE_CONVERT")
-                .map(|value| value != "0")
-                .unwrap_or(true);
+                .map(|value| value == "1")
+                .unwrap_or(false);
             if use_native_converter
+                && same_size
                 && (src_format == ff::AV_PIX_FMT_BGR0
                     || src_format == ff::AV_PIX_FMT_RGB0
                     || src_format == ff::AV_PIX_FMT_BGRA
@@ -2013,15 +2015,69 @@ unsafe fn native_bgrx_to_nv12(
     // whose capture path cannot hold 60 at full size.
     let dx = (width / out_width.max(1)).max(1);
     let dy = (height / out_height.max(1)).max(1);
-    // Rows are independent — an output row writes only its own pixels, and a chroma row writes
-    // only the block it owns — so the frame splits across cores with no locking. This is the
-    // step that makes the converter worth having: single-threaded it measured 21.6 ms against
-    // swscale's 18.8 on a 4K frame, i.e. a loss; split across cores the same arithmetic wins.
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
         .min(8)
         .max(1);
+    // The 1:1 path is the common one (4K recorded at 4K) and it must stay the cheap one:
+    // routing it through the box-average loop below cost 51.9 ms against this 7-8 ms, which
+    // the acceptance caught as a regression on the previous commit.
+    if dx == 1 && dy == 1 {
+        std::thread::scope(|scope| {
+            let pairs = out_height / 2;
+            let per_worker = pairs.div_ceil(workers).max(1);
+            let src_addr = src as usize;
+            let y_addr = y_plane as usize;
+            let uv_addr = uv_plane as usize;
+            for worker in 0..workers {
+                let first = worker * per_worker;
+                if first >= pairs {
+                    break;
+                }
+                let last = (first + per_worker).min(pairs);
+                scope.spawn(move || {
+                    let src = src_addr as *const u8;
+                    let y_plane = y_addr as *mut u8;
+                    let uv_plane = uv_addr as *mut u8;
+                    for pair in first..last {
+                        let top = src.add((pair * 2) * stride);
+                        let bottom = src.add(((pair * 2 + 1).min(height - 1)) * stride);
+                        let y_top = y_plane.add((pair * 2) * y_stride);
+                        let y_bottom = y_plane.add(((pair * 2 + 1).min(out_height - 1)) * y_stride);
+                        let uv_row = uv_plane.add(pair * uv_stride);
+                        let mut col = 0usize;
+                        while col + 1 < out_width {
+                            let (r0, g0, b0) = sample_bgrx(top, col, blue_first);
+                            let (r1, g1, b1) = sample_bgrx(top, col + 1, blue_first);
+                            let (r2, g2, b2) = sample_bgrx(bottom, col, blue_first);
+                            let (r3, g3, b3) = sample_bgrx(bottom, col + 1, blue_first);
+                            *y_top.add(col) = luma_of(r0, g0, b0);
+                            *y_top.add(col + 1) = luma_of(r1, g1, b1);
+                            if pair * 2 + 1 < out_height {
+                                *y_bottom.add(col) = luma_of(r2, g2, b2);
+                                *y_bottom.add(col + 1) = luma_of(r3, g3, b3);
+                            }
+                            // One chroma pair per 2x2 block: the sum of four, halved twice.
+                            *uv_row.add(col) = chroma_u_of((r0 + r1 + r2 + r3) >> 2, (g0 + g1 + g2 + g3) >> 2, (b0 + b1 + b2 + b3) >> 2);
+                            *uv_row.add(col + 1) = chroma_v_of((r0 + r1 + r2 + r3) >> 2, (g0 + g1 + g2 + g3) >> 2, (b0 + b1 + b2 + b3) >> 2);
+                            col += 2;
+                        }
+                        if col < out_width {
+                            let (r, g, b) = sample_bgrx(top, col, blue_first);
+                            *y_top.add(col) = luma_of(r, g, b);
+                        }
+                    }
+                });
+            }
+        });
+        return;
+    }
+
+    // Rows are independent — an output row writes only its own pixels, and a chroma row writes
+    // only the block it owns — so the frame splits across cores with no locking. This is the
+    // step that makes the converter worth having: single-threaded it measured 21.6 ms against
+    // swscale's 18.8 on a 4K frame, i.e. a loss; split across cores the same arithmetic wins.
     // Pair output rows, because a chroma row covers two luma rows.
     let row_pairs = out_height / 2;
     let per_worker = row_pairs.div_ceil(workers).max(1);
