@@ -8,6 +8,7 @@ import "@testing-library/jest-dom";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/contexts/I18nContext";
+import { subtitleCuesForExport } from "@/lib/ai-edition/captions/subtitleFile";
 import { createEmptyDocument } from "@/lib/ai-edition/schema";
 import { useProjectStore } from "@/lib/ai-edition/store/projectStore";
 import { useTranscriptionStore } from "@/lib/ai-edition/store/transcriptionStore";
@@ -170,6 +171,122 @@ describe("Captions pane — audio file as the captions source", () => {
 		// the whole button.
 		await waitFor(() =>
 			expect(document.querySelector("[data-testid='captions-import-audio']")).toBeTruthy(),
+		);
+	});
+});
+
+describe("Captions pane — audio file becomes the captions source (end to end, dialog stubbed)", () => {
+	/** A document whose voiceover lane already plays `assetId`, with a transcript for it — the
+	 *  state the pane's own handler produces, minus the real file import. */
+	function voiceoverDocument() {
+		const base = createEmptyDocument({ title: "T", projectId: "p1" });
+		return {
+			...base,
+			assets: [
+				{
+					id: "a1",
+					kind: "audio",
+					label: "voice.m4a",
+					originalPath: "/tmp/voice.m4a",
+					durationSec: 3,
+				},
+			],
+			timeline: { ...base.timeline, clips: [] },
+			audioTracks: [
+				{
+					id: "track_1",
+					trackId: "track_1",
+					assetId: "a1",
+					kind: "voiceover",
+					startMs: 0,
+					endMs: 3000,
+					durationSec: 3,
+					offsetMs: 0,
+					gainDb: 0,
+					loop: false,
+					clips: [],
+					trimRanges: [],
+				},
+			],
+			transcripts: [
+				{
+					assetId: "a1",
+					words: [
+						{ text: "первое", startSec: 0.2, endSec: 0.6 },
+						{ text: "слово", startSec: 0.7, endSec: 1.1 },
+					],
+					segments: [{ text: "первое слово", startSec: 0.2, endSec: 1.1 }],
+				},
+			],
+			legacyEditor: { ...base.legacyEditor, captions: { enabled: true } },
+		} as never;
+	}
+
+	it("imports the file, places it on the voiceover lane, switches the lane and the cues appear", async () => {
+		const openAudioFilePicker = vi
+			.fn()
+			.mockResolvedValue({ success: true, path: "/tmp/voice.m4a" });
+		const importAudioAsset = vi.fn().mockResolvedValue({ id: "a1", kind: "audio" });
+		const addAudioTrack = vi.fn().mockResolvedValue("track_1");
+		(window as unknown as { electronAPI: unknown }).electronAPI = {
+			openAudioFilePicker,
+			exportSubtitleFile,
+		};
+		const store = useProjectStore.getState() as unknown as {
+			importAudioAsset: unknown;
+			addAudioTrack: unknown;
+		};
+		store.importAudioAsset = importAudioAsset;
+		store.addAudioTrack = addAudioTrack;
+		useProjectStore.setState({ document: voiceoverDocument() });
+		render(
+			<I18nProvider>
+				<CaptionsPane />
+			</I18nProvider>,
+		);
+
+		fireEvent.click(screen.getByTestId("captions-import-audio"));
+
+		await waitFor(() => expect(addAudioTrack).toHaveBeenCalledWith("a1", 0, { kind: "voiceover" }));
+		// The lane switch is what makes the imported take visible as captions.
+		await waitFor(() => {
+			const doc = useProjectStore.getState().document as unknown as {
+				legacyEditor?: { captions?: { captionLane?: string } };
+			};
+			expect(doc?.legacyEditor?.captions?.captionLane).toBe("voiceover");
+		});
+		const doc = useProjectStore.getState().document as never;
+		const cues = subtitleCuesForExport(doc);
+		expect(cues.length).toBeGreaterThanOrEqual(1);
+	});
+
+	it("shows a refusal instead of pretending the file became the captions source", async () => {
+		const openAudioFilePicker = vi
+			.fn()
+			.mockResolvedValue({ success: true, path: "/tmp/voice.m4a" });
+		const importAudioAsset = vi.fn().mockResolvedValue(null);
+		(window as unknown as { electronAPI: unknown }).electronAPI = {
+			openAudioFilePicker,
+			exportSubtitleFile,
+		};
+		const store = useProjectStore.getState() as unknown as { importAudioAsset: unknown };
+		store.importAudioAsset = importAudioAsset;
+		useProjectStore.setState({
+			document: createEmptyDocument({ title: "T", projectId: "p1" }) as never,
+		});
+		render(
+			<I18nProvider>
+				<CaptionsPane />
+			</I18nProvider>,
+		);
+
+		fireEvent.click(screen.getByTestId("captions-import-audio"));
+
+		await waitFor(() => expect(importAudioAsset).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(
+				screen.getByText(/Не удалось добавить аудио|Could not add the audio file/),
+			).toBeInTheDocument(),
 		);
 	});
 });
