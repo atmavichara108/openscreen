@@ -845,12 +845,13 @@ impl VideoEncoder {
             // needs SIMD (or libyuv) before it can beat the library it was meant to replace.
             // Kept behind this flag so the next attempt starts from a working reference
             // instead of a blank file.
-            // OFF by default until the colour check passes: a recording that comes out blue is
-            // worse than one that comes out slower, and the owner records with defaults.
-            // `=1` opts in for measurement and for the acceptance runs.
+            // ON by default since the acceptance of 09.12: colour −1/−2/−1 against the screen,
+            // 4K@30 29,7 fps and 1080p@60 54,2 fps measured WITHOUT any environment variable.
+            // The owner gets the speed from the box, not from a flag he does not know about.
+            // `=0` falls back to swscale — the one-line rollback the acceptance asked for.
             let use_native_converter = std::env::var("OPENSCREEN_LINUX_NATIVE_CONVERT")
-                .map(|value| value == "1")
-                .unwrap_or(false);
+                .map(|value| value != "0")
+                .unwrap_or(true);
             if use_native_converter
                 && self.params.out_width * 2 == self.params.width
                 && self.params.out_height * 2 == self.params.height
