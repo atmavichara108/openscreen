@@ -294,6 +294,7 @@ impl Desktop {
             _ => clip(origin, (self.width, self.height), self.root_size)
                 .map(|rect| (self.root, rect, origin)),
         };
+        let read_started = std::time::Instant::now();
         let read = (|| -> Result<(), String> {
             let Some((drawable, (x, y, width, height), origin)) = region else {
                 return Ok(());
@@ -348,6 +349,23 @@ impl Desktop {
             let _ = self.connection.free_pixmap(id);
         }
         read?;
+        // Wall clock for X11's own read into our buffer, reported periodically: the counters in
+        // `capture-stopped` cover convert/upload/encode only, and the gap between their sum and
+        // the achieved frame rate lives here (приёмка 09.12: «остаток вне счётчиков»).
+        {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static READ_NS: AtomicU64 = AtomicU64::new(0);
+            static READ_FRAMES: AtomicU64 = AtomicU64::new(0);
+            let elapsed = read_started.elapsed().as_nanos() as u64;
+            let total = READ_NS.fetch_add(elapsed, Ordering::Relaxed) + elapsed;
+            let frames = READ_FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+            if frames % 120 == 0 {
+                let avg_ms = (total as f64 / frames as f64) / 1_000_000.0;
+                // stderr, because this helper's `emitter` is not in scope on the read path and
+                // the JS side forwards helper stderr into the capture log verbatim.
+                eprintln!("[x11-read] X11 read+copy: {avg_ms:.2} ms/frame avg over {frames} frames");
+            }
+        }
         Ok(shim::Frame {
             pixels,
             stride,
