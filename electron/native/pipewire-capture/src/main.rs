@@ -1981,6 +1981,7 @@ mod cursor_sample_tests {
             &output,
             320,
             240,
+            (320, 240),
             30,
             Some(1_000_000),
             Some(encoder::Backend::Software),

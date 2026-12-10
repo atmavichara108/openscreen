@@ -887,7 +887,7 @@ mod tests {
     fn the_timeline_does_not_start_until_the_first_frame_is_staged() {
         let output = std::env::temp_dir().join("openscreen-capture-epoch.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
         assert!(!capture.started());
         // Nothing staged: advance must not write a frame of uninitialised memory.
@@ -908,7 +908,7 @@ mod tests {
         // event loop's heartbeat is simulated — a tick every ~30 ms.
         let output = std::env::temp_dir().join("openscreen-capture-static.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
         capture
             .stage(&frame(320, 240, shim::constants().video_format_bgrx))
@@ -939,7 +939,7 @@ mod tests {
     fn a_window_is_staged_from_its_crop_inside_a_larger_frame() {
         let output = std::env::temp_dir().join("openscreen-capture-crop.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
 
         // A 1920x1080 stream carrying a 320x240 window at (100, 50).
@@ -971,7 +971,7 @@ mod tests {
     fn the_content_rect_is_the_window_the_file_shows() {
         let output = std::env::temp_dir().join("openscreen-capture-content.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
 
         // Before a frame is staged there is nothing cropped yet, so the whole
@@ -1036,7 +1036,7 @@ mod tests {
     fn a_crop_against_the_right_edge_is_not_rejected_as_truncated() {
         let output = std::env::temp_dir().join("openscreen-capture-edge.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
 
         let staged = capture.stage(&cropped_frame(
@@ -1059,7 +1059,7 @@ mod tests {
     fn a_shrunken_window_is_read_from_inside_the_frame() {
         let output = std::env::temp_dir().join("openscreen-capture-shrunk.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
 
         // Origin so close to the edge that a 320x240 read from it would overrun.
@@ -1085,7 +1085,7 @@ mod tests {
         let output = std::env::temp_dir().join("openscreen-capture-odd.mp4");
         // 321x241 rounds to the 320x240 the encoder is opened at.
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
 
         let frame = cropped_frame(
@@ -1104,7 +1104,7 @@ mod tests {
     fn an_uncropped_frame_reports_no_divergence() {
         let output = std::env::temp_dir().join("openscreen-capture-nocrop.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
 
         assert!(!capture.crop_diverged(&frame(320, 240, shim::constants().video_format_bgrx)));
@@ -1116,7 +1116,7 @@ mod tests {
     fn paused_time_does_not_advance_the_timeline() {
         let output = std::env::temp_dir().join("openscreen-capture-pause.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
         capture
             .stage(&frame(320, 240, shim::constants().video_format_bgrx))
@@ -1152,6 +1152,7 @@ mod tests {
             &output,
             320,
             240,
+            (320, 240),
             30,
             Some(1_000_000),
             Some(Backend::Software),
@@ -1189,6 +1190,7 @@ mod tests {
             &output,
             320,
             240,
+            (320, 240),
             30,
             Some(1_000_000),
             Some(Backend::Software),
@@ -1230,6 +1232,7 @@ mod tests {
             &output,
             320,
             240,
+            (320, 240),
             30,
             Some(1_000_000),
             Some(Backend::Software),
@@ -1261,6 +1264,7 @@ mod tests {
             &output,
             320,
             240,
+            (320, 240),
             30,
             Some(1_000_000),
             Some(Backend::Software),
@@ -1298,6 +1302,7 @@ mod tests {
             &output,
             320,
             240,
+            (320, 240),
             30,
             Some(1_000_000),
             Some(Backend::Software),
@@ -1348,6 +1353,7 @@ mod tests {
             &output,
             320,
             240,
+            (320, 240),
             30,
             Some(1_000_000),
             Some(Backend::Software),
@@ -1383,7 +1389,7 @@ mod tests {
         // held frame whose PTS jumps to real time: one encode, honest duration.
         let output = std::env::temp_dir().join("openscreen-capture-catchup.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 60, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 60, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
         capture
             .stage(&frame(320, 240, shim::constants().video_format_bgrx))
@@ -1418,7 +1424,7 @@ mod tests {
         // must hold that privacy boundary — the staged picture freezes.
         let output = std::env::temp_dir().join("openscreen-capture-pause-stage.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 30, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
 
         // Pause BEFORE any frame is staged, then a frame arrives during the pause.
@@ -1446,7 +1452,7 @@ mod tests {
         // both safe and required while paused.
         let output = std::env::temp_dir().join("openscreen-capture-pause-finish.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 60, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 60, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
         capture
             .stage(&frame(320, 240, shim::constants().video_format_bgrx))
@@ -1481,7 +1487,7 @@ mod tests {
         // keeps duration ~= elapsed, and the wall-clock telemetry agrees with it.
         let output = std::env::temp_dir().join("openscreen-capture-sparse.mp4");
         let (mut capture, _) =
-            Capture::start(&output, 320, 240, 60, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
+            Capture::start(&output, 320, 240, (320, 240), 60, Some(1_000_000), Some(Backend::Software), Vec::new(), None)
                 .expect("start");
         capture
             .stage(&frame(320, 240, shim::constants().video_format_bgrx))

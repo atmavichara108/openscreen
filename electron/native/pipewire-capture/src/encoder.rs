@@ -851,7 +851,14 @@ impl VideoEncoder {
             // `=0` falls back to swscale — the one-line rollback the acceptance asked for.
             let use_native_converter = std::env::var("OPENSCREEN_LINUX_NATIVE_CONVERT")
                 .map(|value| value != "0")
-                .unwrap_or(true);
+                .unwrap_or(true)
+                // The native converters write NV12: chroma interleaved in plane 1. The software
+                // encoder's staging frame is YUV420P — a separate V plane — so feeding them one
+                // writes past the U plane and leaves the V plane with whatever was there
+                // (caught by `software_path_converts_and_tags_bt709`: Y 82 Cb 90 Cr 48 instead
+                // of 240). Software is the fallback when VAAPI is rejected, so this is a real
+                // recording, not a test case. swscale knows every layout and does BT.709 there.
+                && self.backend.upload_format() == ff::AV_PIX_FMT_NV12;
             if use_native_converter
                 && self.params.out_width * 2 == self.params.width
                 && self.params.out_height * 2 == self.params.height
@@ -1040,6 +1047,15 @@ impl VideoEncoder {
         &mut self,
         mut on_packet: impl FnMut(*mut ff::AVPacket) -> Result<(), String>,
     ) -> Result<(), String> {
+        // Nothing staged means no frame ever reached this encoder, so there is nothing to
+        // flush — and asking libavcodec's VAAPI backend to drain a context that never
+        // encoded a frame SIGSEGVs inside `avcodec_send_frame` (backtrace of 10.12: the
+        // scaled-read investigation found this, not the read path). A recording that stops
+        // before its first frame is a normal outcome (stop during countdown, an EOF from
+        // the caller, a source that vanishes), so it must end in an empty file, not a crash.
+        if !self.staged && self.stats.frames == 0 {
+            return Ok(());
+        }
         // SAFETY: a null frame is how ffmpeg is told to drain.
         unsafe { self.send_and_drain(ptr::null_mut(), &mut on_packet) }
     }
@@ -1716,7 +1732,7 @@ mod tests {
         // The bottom of the ladder is the one rung that must never fail, on any
         // machine, with no GPU at all.
         let encoder = VideoEncoder::open(
-            VideoParams { width: 320, height: 240, fps: 30, bitrate: 1_000_000 },
+            VideoParams { width: 320, height: 240, out_width: 320, out_height: 240, fps: 30, bitrate: 1_000_000 },
             Some(Backend::Software),
             |_, _| {},
         )
@@ -1727,7 +1743,7 @@ mod tests {
     #[test]
     fn software_encodes_a_frame_into_packets() {
         let mut encoder = VideoEncoder::open(
-            VideoParams { width: 320, height: 240, fps: 30, bitrate: 1_000_000 },
+            VideoParams { width: 320, height: 240, out_width: 320, out_height: 240, fps: 30, bitrate: 1_000_000 },
             Some(Backend::Software),
             |_, _| {},
         )
@@ -1761,7 +1777,7 @@ mod tests {
         assert_eq!(Backend::Vulkan.max_qp(), None);
         assert_eq!(Backend::Software.max_qp(), None);
 
-        let params = || VideoParams { width: 320, height: 240, fps: 60, bitrate: 2_000_000 };
+        let params = || VideoParams { width: 320, height: 240, out_width: 320, out_height: 240, fps: 60, bitrate: 2_000_000 };
         let software = VideoEncoder::open(params(), Some(Backend::Software), |_, _| {})
             .expect("libopenh264 must open");
         // SAFETY: the context is owned by `software`, alive for this read.
@@ -1783,7 +1799,7 @@ mod tests {
     #[test]
     fn a_truncated_frame_is_refused_rather_than_read_past() {
         let mut encoder = VideoEncoder::open(
-            VideoParams { width: 320, height: 240, fps: 30, bitrate: 1_000_000 },
+            VideoParams { width: 320, height: 240, out_width: 320, out_height: 240, fps: 30, bitrate: 1_000_000 },
             Some(Backend::Software),
             |_, _| {},
         )
@@ -1823,7 +1839,7 @@ mod tests {
         let _ = std::fs::remove_file(&output);
 
         let mut encoder = VideoEncoder::open(
-            VideoParams { width, height, fps, bitrate: 8_000_000 },
+            VideoParams { width, height, out_width: width, out_height: height, fps, bitrate: 8_000_000 },
             forced_backend_from_env().expect("valid encoder override"),
             |backend, error| eprintln!("  {} unavailable: {error}", backend.as_str()),
         )
@@ -1874,7 +1890,7 @@ mod tests {
         // default is BT.601, which puts pure red at Y 81, Cb 90 (#926).
         let (width, height) = (64, 32);
         let mut encoder = VideoEncoder::open(
-            VideoParams { width, height, fps: 30, bitrate: 2_000_000 },
+            VideoParams { width, height, out_width: width, out_height: height, fps: 30, bitrate: 2_000_000 },
             Some(Backend::Software),
             |_, _| {},
         )
@@ -1908,7 +1924,7 @@ mod tests {
             .join(format!("openscreen-killed-muxer-{}.mp4", std::process::id()));
         let _ = std::fs::remove_file(&output);
         let mut video = VideoEncoder::open(
-            VideoParams { width, height, fps, bitrate: 1_000_000 },
+            VideoParams { width, height, out_width: width, out_height: height, fps, bitrate: 1_000_000 },
             Some(Backend::Software),
             |_, _| {},
         )
