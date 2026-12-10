@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Корабль — иконка Отдела «Приложений» (предложение, не замена бренда приложения).
+
+  WHY THIS SHAPE. Корабельный штурвал читается как «руль» уже с 32 px: восемь рукоятей
+  за кольцом дают силуэт, отличный и от круга, и от квадрата, а сам штурвал узнаётся по
+  контуру, не по деталям — что и нужно иконке, которую чаще видят в доке размером 24 px.
+
+  WHY THESE COLOURS. Янтарь на тёмно-синем — палитра HUD Корабля (янтарный фосфор
+  pip-boy v8-BIS); фон иконки непрозрачный, поэтому контраст держится и на светлой,
+  и на тёмной панели задач.
+
+  TWO THINGS THAT BIT ONCE, KEPT AS WARNINGS. (1) A gradient stroke on a straight line
+  renders as nothing: the line's bounding box has zero width, and `objectBoundingBox`
+  gradient units then have nothing to map onto — the spokes and handles vanished while
+  the knobs survived. Strokes here are solid; gradients only fill shapes with area.
+  (2) Radii are written as y = 256 - r, so the numbers below ARE the radii: the eye
+  checks them against the ring, not against the canvas corner.
+
+  Editable source: regenerate the PNG set with design/assets/korabl/build-icons.sh.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Корабль">
+  <defs>
+    <linearGradient id="deck" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12303d"/>
+      <stop offset="1" stop-color="#081820"/>
+    </linearGradient>
+    <linearGradient id="brassFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd35c"/>
+      <stop offset="0.55" stop-color="#f5b301"/>
+      <stop offset="1" stop-color="#c98600"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Deck: opaque, so the icon never picks up the panel's colour behind it. -->
+  <rect width="512" height="512" rx="112" ry="112" fill="url(#deck)"/>
+  <rect x="14" y="14" width="484" height="484" rx="100" ry="100" fill="none" stroke="#1d4657" stroke-width="6"/>
+
+  <!-- Spokes: hub edge (r 52) to the rim's inner edge (r 124). -->
+  <g stroke="#f5b301" stroke-width="20" stroke-linecap="round">
+    <line x1="256" y1="204" x2="256" y2="132"/>
+    <line x1="308" y1="204" x2="359" y2="153"/>
+    <line x1="308" y1="308" x2="359" y2="359"/>
+    <line x1="256" y1="308" x2="256" y2="380"/>
+    <line x1="204" y1="308" x2="153" y2="359"/>
+    <line x1="204" y1="204" x2="153" y2="153"/>
+    <line x1="308" y1="256" x2="380" y2="256"/>
+    <line x1="204" y1="256" x2="132" y2="256"/>
+  </g>
+
+  <!-- Rim (r 138, 28 wide → 124…152) and the eight handles that reach past it. -->
+  <g stroke="#f5b301" stroke-linecap="round" fill="none">
+    <circle cx="256" cy="256" r="138" stroke-width="28"/>
+    <g stroke-width="16">
+      <line x1="256" y1="104" x2="256" y2="56"/>
+      <line x1="363" y1="149" x2="397" y2="115"/>
+      <line x1="408" y1="256" x2="456" y2="256"/>
+      <line x1="363" y1="363" x2="397" y2="397"/>
+      <line x1="256" y1="408" x2="256" y2="456"/>
+      <line x1="149" y1="363" x2="115" y2="397"/>
+      <line x1="104" y1="256" x2="56" y2="256"/>
+      <line x1="149" y1="149" x2="115" y2="115"/>
+    </g>
+  </g>
+
+  <!-- Handle knobs: the part that survives down to 16 px. -->
+  <g fill="url(#brassFill)">
+    <circle cx="256" cy="50" r="15"/>
+    <circle cx="402" cy="110" r="15"/>
+    <circle cx="462" cy="256" r="15"/>
+    <circle cx="402" cy="402" r="15"/>
+    <circle cx="256" cy="462" r="15"/>
+    <circle cx="110" cy="402" r="15"/>
+    <circle cx="50" cy="256" r="15"/>
+    <circle cx="110" cy="110" r="15"/>
+  </g>
+
+  <!-- Hub: the one solid mass, which is what reads first at small sizes. -->
+  <circle cx="256" cy="256" r="56" fill="url(#brassFill)"/>
+  <circle cx="256" cy="256" r="26" fill="#081820"/>
+  <circle cx="256" cy="256" r="11" fill="#2ee6a8"/>
+</svg>
