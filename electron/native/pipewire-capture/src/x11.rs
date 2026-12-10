@@ -254,7 +254,6 @@ impl Desktop {
         (out_w, out_h): (u16, u16),
         pixels: &mut [u8],
     ) -> Result<(), String> {
-        eprintln!("[xrender] read_scaled entered {out_w}x{out_h} from {width}x{height}");
         use x11rb::protocol::render::{ConnectionExt as _, PictOp, PictType, Transform};
         let conn = &self.connection;
         let depth = conn.setup().roots[0].root_depth;
@@ -270,15 +269,12 @@ impl Desktop {
             .map(|f| f.id)
             .ok_or_else(|| format!("no direct PictFormat at depth {depth}"))?;
 
-        eprintln!("[xrender] step 1 formats ok, depth={depth}");
         let pixmap = conn.generate_id().map_err(|e| e.to_string())?;
         conn.create_pixmap(depth, pixmap, self.root, out_w, out_h)
             .map_err(|e| e.to_string())?;
-        eprintln!("[xrender] step 2 pixmap created");
         let src_picture = conn.generate_id().map_err(|e| e.to_string())?;
         conn.render_create_picture(src_picture, drawable, format, &Default::default())
             .map_err(|e| e.to_string())?;
-        eprintln!("[xrender] step 3 src picture");
         let dst_picture = conn.generate_id().map_err(|e| e.to_string())?;
         conn.render_create_picture(dst_picture, pixmap, format, &Default::default())
             .map_err(|e| e.to_string())?;
@@ -287,10 +283,6 @@ impl Desktop {
         let scale = |src: u16, dst: u16| -> i32 {
             (((u32::from(src)) << 16) / u32::from(dst).max(1)) as i32
         };
-        let skip_transform = std::env::var("OPENSCREEN_X11_SCALED_1TO1")
-            .map(|value| value == "1")
-            .unwrap_or(false);
-        if !skip_transform {
         conn.render_set_picture_transform(
             src_picture,
             Transform {
@@ -306,40 +298,29 @@ impl Desktop {
             },
         )
         .map_err(|e| e.to_string())?;
-        }
         conn.render_set_picture_filter(src_picture, b"bilinear", &[])
             .map_err(|e| e.to_string())?;
-        if std::env::var("OPENSCREEN_X11_SCALED_SKIP_COMPOSITE")
-            .map(|value| value == "1")
-            .unwrap_or(false)
-        {
-            eprintln!("[xrender] composite SKIPPED for isolation");
-        } else {
-            conn.render_composite(
-                PictOp::SRC,
-                src_picture,
-                x11rb::NONE,
-                dst_picture,
-                x.max(0),
-                y.max(0),
-                0,
-                0,
-                0,
-                0,
-                out_w,
-                out_h,
-            )
-            .map_err(|e| e.to_string())?;
-            eprintln!("[xrender] step 4 composite issued");
-        }
+        conn.render_composite(
+            PictOp::SRC,
+            src_picture,
+            x11rb::NONE,
+            dst_picture,
+            x.max(0),
+            y.max(0),
+            0,
+            0,
+            0,
+            0,
+            out_w,
+            out_h,
+        )
+        .map_err(|e| e.to_string())?;
         conn.flush().map_err(|e| e.to_string())?;
-        eprintln!("[xrender] step 5 flushed");
 
         // `shm_get_image` on a PIXMAP crashes the helper (SIGSEGV inside the request's reply
         // handling, isolated by skipping the composite entirely). A plain `GetImage` carries
         // the bytes in its reply instead: 8 MB for a 1080p frame against 33 MB for the full
         // 4K one — most of the win, without the crash.
-        eprintln!("[xrender] step 6 requesting image");
         let image_reply = conn
             .get_image(
                 x11rb::protocol::xproto::ImageFormat::Z_PIXMAP,
@@ -353,7 +334,6 @@ impl Desktop {
             .map_err(|e| e.to_string())?
             .reply()
             .map_err(|e| e.to_string())?;
-        eprintln!("[xrender] step 7 image reply {} bytes", image_reply.data.len());
         let row = usize::from(out_w) * 4;
         let stride = row;
         let len = row * usize::from(out_h);
@@ -674,7 +654,6 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
         // (SIGSEGV) and is kept only for the next debugging pass. `OPENSCREEN_X11_SCALED=1`
         // opts in; until it survives a recording it must not be anyone's default.
         if std::env::var("OPENSCREEN_X11_SCALED").map(|v| v == "1").unwrap_or(false) {
-            eprintln!("[xrender] scaled path enabled by env");
             request
                 .video
                 .as_ref()
@@ -752,6 +731,14 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
         // A preset smaller than the source is resampled in the converter; the capture itself
         // keeps reading full-size pixels, because X11 has no cheaper smaller read.
         let out = request.output_size(source_width, source_height);
+        // With the scaled read ON the frame ARRIVES at the output size — XRender read it that
+        // way — so that is the geometry the encoder must be opened against. Handing it the
+        // 4K source made `VideoEncoder::stage` reject every frame as truncated (8 294 400 bytes
+        // for 2160 rows of 3840 px), i.e. a recording with zero frames.
+        let (arrival_width, arrival_height) = match desktop.output {
+            Some((read_w, read_h)) => (i32::from(read_w), i32::from(read_h)),
+            None => (source_width, source_height),
+        };
         // Unconditional and ungated: the written size decides the whole frame budget, and both
         // sides spent a session guessing which size a recording really took (инцидент 08.12).
         let mut diag = serde_json::Map::new();
@@ -774,8 +761,8 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
             .ok();
         let (capture, selection) = Capture::start(
             std::path::Path::new(path),
-            source_width,
-            source_height,
+            arrival_width,
+            arrival_height,
             out,
             request.fps(),
             request.bitrate(),
