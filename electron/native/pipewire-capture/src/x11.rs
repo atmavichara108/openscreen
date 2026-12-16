@@ -6,7 +6,9 @@
 use std::collections::HashSet;
 use std::io::Write;
 use std::os::fd::AsRawFd;
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, TrySendError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -646,23 +648,120 @@ fn paint_cursor(frame: &mut shim::Frame, cursor: &GetCursorImageReply, origin: (
     }
 }
 
+/// Читает кадры в своём потоке, на своём X11-соединении и своём SHM-сегменте, и отдаёт
+/// их в цикл записи — чтение и конвертация/загрузка/энкод перекрываются, а не складываются.
+///
+/// ЗАЧЕМ (16.12). Бюджет 4K@60 — 16,7 мс/кадр, и цикл тратил их ПОСЛЕДОВАТЕЛЬНО: чтение
+/// 12,85 мс + конвертация 5,5 + загрузка 5,4 + энкод 0,35 ≈ 24 мс → 37,7 к/с в замере
+/// против открытого порога 45. Чтение — самостоятельное X11-соединение, ему не нужен
+/// поток конвертации: перекрытие оставляет max(12,85, 11,2) ≈ 13 мс на кадр.
+///
+/// Только Display-источники: Window-источник перенаправлен (redirect) и именован
+/// pixmap'ом на СВОЁМ соединении, второе соединение этого для того же окна не повторит.
+enum Take {
+    Frame(shim::Frame),
+    Idle,
+    Closed,
+}
+
+struct FramePipe {
+    rx: mpsc::Receiver<shim::Frame>,
+    stop: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl FramePipe {
+    fn start(source: Option<Source>, scaled_height: Option<u16>) -> Self {
+        let (tx, rx) = mpsc::sync_channel::<shim::Frame>(1);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = Arc::clone(&stop);
+        let handle = std::thread::spawn(move || {
+            // Своё соединение открывается ВНУТРИ потока: `Desktop` держит сырой указатель
+            // SHM и намеренно не `Send`. Ошибка открытия завершает поток — приёмник это
+            // увидит как `Closed`, и цикл вернётся к последовательному чтению.
+            let Ok(desktop) = Desktop::open(source, true, scaled_height) else {
+                return;
+            };
+            loop {
+                if stop_thread.load(Ordering::Relaxed) {
+                    return;
+                }
+                // origin спрашивается на каждом кадре: экран между кадрами может
+                // переконфигурироваться, и клип считается по нему.
+                let frame = match desktop.origin().and_then(|origin| desktop.frame(origin)) {
+                    Ok(frame) => frame,
+                    // Сбой чтения посреди кадра завершает читателя; цикл дожмует то, что
+                    // успел закодировать, и закончит запись, а не закрутит пустой цикл.
+                    Err(_) => return,
+                };
+                let mut pending = frame;
+                loop {
+                    if stop_thread.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    match tx.try_send(pending) {
+                        Ok(()) => break,
+                        Err(TrySendError::Full(frame)) => {
+                            pending = frame;
+                            std::thread::sleep(Duration::from_micros(200));
+                        }
+                        Err(TrySendError::Disconnected(_)) => return,
+                    }
+                }
+            }
+        });
+        Self {
+            rx,
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    /// Новый кадр за `wait`: `Frame` — пришёл; `Idle` — тик идёт обслуживать
+    /// управляющие сообщения, а не ждёт кадр насмерть; `Closed` — поток чтения умер
+    /// (соединение не открылось или чтение сорвалось), цикл вернётся к чтению здесь.
+    fn take(&self, wait: Duration) -> Take {
+        match self.rx.recv_timeout(wait) {
+            Ok(frame) => Take::Frame(frame),
+            Err(RecvTimeoutError::Timeout) => Take::Idle,
+            Err(RecvTimeoutError::Disconnected) => Take::Closed,
+        }
+    }
+
+    /// Выбросить всё, что пришло до паузы: после неё кадр не имеет права попасть в файл.
+    fn drain(&self) {
+        while self.rx.try_recv().is_ok() {}
+    }
+}
+
+impl Drop for FramePipe {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
 pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), String> {
+    // OFF by default: the XRender path below crashed the helper on its first frame
+    // (SIGSEGV — actually an empty-encoder drain, found by backtrace 10.12) and the
+    // acceptance kept it out of the default: measured no read win, only less memory
+    // for the buffer (16.12). `OPENSCREEN_X11_SCALED=1` opts in.
+    let scaled_height = if std::env::var("OPENSCREEN_X11_SCALED").map(|v| v == "1").unwrap_or(false) {
+        request
+            .video
+            .as_ref()
+            .and_then(|video| video.max_height)
+            .filter(|height| *height >= 120 && *height <= 4320)
+            .map(|height| height as u16)
+    } else {
+        None
+    };
     let desktop = Desktop::open(
         request.source.clone(),
         request.output_path.is_some(),
-        // OFF by default: the XRender path below crashes the helper on its first frame
-        // (SIGSEGV) and is kept only for the next debugging pass. `OPENSCREEN_X11_SCALED=1`
-        // opts in; until it survives a recording it must not be anyone's default.
-        if std::env::var("OPENSCREEN_X11_SCALED").map(|v| v == "1").unwrap_or(false) {
-            request
-                .video
-                .as_ref()
-                .and_then(|video| video.max_height)
-                .filter(|height| *height >= 120 && *height <= 4320)
-                .map(|height| height as u16)
-        } else {
-            None
-        },
+        scaled_height,
     )?;
     let cursor_mode = request.cursor_mode()?;
     let mut emit = |event: &Event| emitter.emit(event).map_err(|e| e.to_string());
@@ -780,6 +879,19 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
     } else {
         None
     };
+    // Поток чтения: только для записи и только для Display-источника (см. `FramePipe`).
+    // `OPENSCREEN_X11_READ_THREAD=0` — одна строка отката к последовательному циклу.
+    let pipe = match capture {
+        Some(_)
+            if matches!(desktop.source, Source::Display { .. })
+                && std::env::var("OPENSCREEN_X11_READ_THREAD")
+                    .map(|value| value != "0")
+                    .unwrap_or(true) =>
+        {
+            Some(FramePipe::start(request.source.clone(), scaled_height))
+        }
+        _ => None,
+    };
     let interval = Duration::from_micros(1_000_000 / request.fps() as u64);
     let sample_interval = Duration::from_millis(
         request
@@ -794,6 +906,8 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
     let mut emitted_assets = HashSet::new();
     let mut paused = false;
     let mut started = false;
+    // Поток чтения отвалился на середине — дальше читаем сами, а не пустуем.
+    let mut pipe_dead = false;
     let result = (|| -> Result<(), String> {
         loop {
             let mut interactions = Vec::new();
@@ -810,6 +924,12 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
                     _ => {}
                 }
             }
+            if paused {
+                // Пауза — граница приватности: кадр, прочитанный до неё, в файл не идёт.
+                if let Some(pipe) = pipe.as_ref().filter(|_| !pipe_dead) {
+                    pipe.drain();
+                }
+            }
             if !paused {
                 let origin = desktop.origin()?;
                 let cursor = desktop
@@ -823,13 +943,31 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
                     last_serial = Some(cursor.cursor_serial);
                 }
                 if let Some(capture) = capture.as_mut() {
-                    let mut frame = desktop.frame(origin)?;
-                    if cursor_mode == crate::portal::CursorMode::Embedded {
-                        paint_cursor(&mut frame, &cursor, origin);
-                    }
-                    capture.stage(&frame)?;
-                    capture.advance()?;
-                    if !started {
+                    // Кадр из потока чтения; без потока — читаем здесь же, как раньше.
+                    // `None` значит «кадр ещё не пришёл» — тик уходит на управляющие
+                    // сообщения, а не на повтор уже поставленного кадра.
+                    let taken = match pipe.as_ref().filter(|_| !pipe_dead) {
+                        Some(pipe) => match pipe.take(interval * 2) {
+                            Take::Frame(frame) => Some(frame),
+                            Take::Idle => None,
+                            Take::Closed => {
+                                pipe_dead = true;
+                                None
+                            }
+                        },
+                        None => Some(desktop.frame(origin)?),
+                    };
+                    let staged = if let Some(mut frame) = taken {
+                        if cursor_mode == crate::portal::CursorMode::Embedded {
+                            paint_cursor(&mut frame, &cursor, origin);
+                        }
+                        capture.stage(&frame)?;
+                        capture.advance()?;
+                        true
+                    } else {
+                        false
+                    };
+                    if staged && !started {
                         emitter
                             .emit(&Event::CaptureStarted {
                                 timestamp_ms: timestamp_ms(),
@@ -878,7 +1016,13 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
                 }
             }
             next_frame += interval;
-            let wait = next_frame.saturating_duration_since(Instant::now());
+            // С потоком чтения цикл не спит до следующего тика: он ждёт кадр у самого
+            // потока (`take`), а здесь только мгновенно проверяет управляющие сообщения.
+            let wait = if pipe.is_some() && !pipe_dead {
+                Duration::ZERO
+            } else {
+                next_frame.saturating_duration_since(Instant::now())
+            };
             match receiver.recv_timeout(wait) {
                 Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => break,
                 Ok(Message::Pause) => {
