@@ -13,7 +13,38 @@ import {
 	ensureModels,
 	modelPaths,
 	STT_MODELS,
+	selectedSpeechModel,
 } from "./modelManager";
+
+describe("selectedSpeechModel — which speech model the stack loads (i5)", () => {
+	it("defaults to small when the switch is unset or empty", () => {
+		expect(selectedSpeechModel({})).toBe("small");
+		expect(selectedSpeechModel({ OPENSCREEN_STT_MODEL: "" })).toBe("small");
+		expect(selectedSpeechModel({ OPENSCREEN_STT_MODEL: "  " })).toBe("small");
+	});
+
+	it("takes small and medium, trimming and ignoring case", () => {
+		expect(selectedSpeechModel({ OPENSCREEN_STT_MODEL: "medium" })).toBe("medium");
+		expect(selectedSpeechModel({ OPENSCREEN_STT_MODEL: " SMALL " })).toBe("small");
+	});
+
+	it("refuses anything else instead of falling back", () => {
+		// A typo silently measuring the default model would attribute small's WER to medium.
+		expect(() => selectedSpeechModel({ OPENSCREEN_STT_MODEL: "large" })).toThrow(/small/);
+		expect(() => selectedSpeechModel({ OPENSCREEN_STT_MODEL: "meduim" })).toThrow(
+			/OPENSCREEN_STT_MODEL/,
+		);
+	});
+
+	it("has a distinct NV12-free file for medium, at the same q5_0 level as small", () => {
+		// The medium descriptor is what a `--model medium` run downloads; its shape is pinned
+		// so a typo in the file name (or a sha for another artifact) fails before a 539 MB fetch.
+		expect(STT_MODELS["whisper-medium"].files).toHaveLength(1);
+		expect(STT_MODELS["whisper-medium"].files[0].name).toBe("ggml-medium-q5_0.bin");
+		expect(STT_MODELS["whisper-medium"].files[0].expectedSha256).toHaveLength(64);
+		expect(modelPaths("/tmp/x")["whisper-medium"]).toContain("ggml-medium-q5_0.bin");
+	});
+});
 
 describe("modelManager", () => {
 	let dir: string;

@@ -317,6 +317,23 @@ describe("parseCliArgs", () => {
 		expect(parse(["captions", "a.openscreen"])).not.toHaveProperty("language");
 	});
 
+	it("takes --model small|medium and refuses anything else", () => {
+		expect(parse(["captions", "a.openscreen", "--model", "medium"])).toMatchObject({
+			model: "medium",
+		});
+		expect(parse(["captions", "a.openscreen", "--model", " SMALL "])).toMatchObject({
+			model: "small",
+		});
+		// A typo must not silently measure the other model (i5: choice by WER, not by fallback).
+		expect(parse(["captions", "a.openscreen", "--model", "large"])).toMatchObject({
+			kind: "error",
+			message: expect.stringContaining("small"),
+		});
+		expect(parse(["captions", "a.openscreen", "--model"])).toMatchObject({ kind: "error" });
+		// Omitted: the request carries no model, and the stack keeps its default.
+		expect(parse(["captions", "a.openscreen"])).not.toHaveProperty("model");
+	});
+
 	it("bounds caption word counts to what the editor's caption settings allow", () => {
 		expect(parse(["captions", "a.openscreen", "--max-words", "12"])).toMatchObject({
 			maxWordsPerCaption: 12,

@@ -8,6 +8,7 @@ import {
 	ensureAligner,
 	ensureModels,
 	modelPaths,
+	selectedSpeechModel,
 } from "./modelManager";
 import type {
 	SttPhraseSegment,
@@ -254,10 +255,14 @@ export class SttManager {
 
 	private async prepare(): Promise<void> {
 		const modelsDir = this.getModelsDir();
-		this.emit({ phase: "model", model: "whisper", downloadedBytes: 0, totalBytes: 0 });
+		// Which speech model loads: the small int8 model by default, or medium when
+		// `OPENSCREEN_STT_MODEL=medium` (i5: the choice is made by WER, not taste).
+		const speechModelId = selectedSpeechModel() === "medium" ? "whisper-medium" : "whisper";
+		this.emit({ phase: "model", model: speechModelId, downloadedBytes: 0, totalBytes: 0 });
 		await ensureModels({
 			baseDir: modelsDir,
 			fetcher: fetchThroughChromium,
+			only: [speechModelId, "silero-vad"],
 			onProgress: (event) => {
 				this.emit({
 					phase: "model",
@@ -270,11 +275,11 @@ export class SttManager {
 		if (this.shuttingDown) throw cancelledError();
 
 		const paths = modelPaths(modelsDir);
-		this.modelPath = paths.whisper;
+		this.modelPath = paths[speechModelId];
 		this.vadModelPath = paths["silero-vad"];
 		try {
 			await this.server.start({
-				modelPath: paths.whisper,
+				modelPath: paths[speechModelId],
 				vadModelPath: paths["silero-vad"],
 			});
 		} catch (error) {

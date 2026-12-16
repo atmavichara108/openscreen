@@ -42,7 +42,10 @@ vi.mock("./modelManager", () => ({
 	alignerPath: vi.fn((base: string, language: string): string | null => `${base}/${language}.gguf`),
 	modelPaths: (base: string) => ({
 		whisper: `${base}/whisper-ggml/ggml-small-q8_0.bin`,
+		"whisper-medium": `${base}/whisper-ggml/ggml-medium-q5_0.bin`,
 	}),
+	// The real one reads OPENSCREEN_STT_MODEL; the tests run on the default model.
+	selectedSpeechModel: () => "small",
 }));
 
 vi.mock("./gpuDetector", () => ({

@@ -111,6 +111,8 @@ export interface CliCaptionsRequest {
 	/** ISO 639-1 code to recognise as, turning Whisper's language detection off for the run.
 	 *  Omitted: detected, as before. */
 	language?: string;
+	/** Speech model to transcribe with: small (default) or medium. Omitted = default. */
+	model?: "small" | "medium";
 }
 
 export type CliRequest =

@@ -63,6 +63,8 @@ export interface SttTiming {
 /** Status phase the renderer surfaces over `onStatus("model" | "transcribe")`. */
 export type SttStatusPhase = "model" | "transcribe";
 
+import type { SttModelId } from "./modelManager";
+
 /** Status event the main process emits to the renderer while preparing/running STT. */
 export interface SttStatusEvent {
 	phase: SttStatusPhase;
@@ -71,7 +73,7 @@ export interface SttStatusEvent {
 	/** Total bytes for the in-flight download. */
 	totalBytes?: number;
 	/** Which model is downloading. */
-	model?: "whisper" | "silero-vad";
+	model?: SttModelId;
 	/**
 	 * Seconds of audio transcribed so far, and the total for this request. Only
 	 * when `phase === "transcribe"`. Progress is reported per CHUNK (see

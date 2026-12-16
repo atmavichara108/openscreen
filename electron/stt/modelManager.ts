@@ -28,7 +28,35 @@ import { renameWithRetry } from "../atomic-rename";
  * transcription detects such a language. See `technical-documentation/architecture/transcription-and-captions.md`.
  */
 
-export type SttModelId = "whisper" | "silero-vad";
+export type SttModelId = "whisper" | "whisper-medium" | "silero-vad";
+
+/**
+ * Which speech model the STT stack loads, as a user-facing name: `small` is the
+ * int8 multilingual model (264 MB), `medium` is the q5_0 multilingual model
+ * (539 MB). The choice is decided by WER against a reference set (Задача i5) —
+ * these two ids exist so that measurement can pick either at runtime.
+ */
+export type SttSpeechModel = "small" | "medium";
+
+/** Default when nothing selects otherwise: the model every take has always used. */
+export const STT_SPEECH_MODEL_DEFAULT: SttSpeechModel = "small";
+
+/**
+ * The env var that selects the speech model (`OPENSCREEN_STT_MODEL=small|medium`).
+ * An invalid value throws instead of falling back silently: a typo would otherwise
+ * look like the flag "worked" and measure the wrong model.
+ */
+export function selectedSpeechModel(
+	env: Record<string, string | undefined> = process.env,
+): SttSpeechModel {
+	const raw = env.OPENSCREEN_STT_MODEL;
+	if (raw === undefined || raw.trim() === "") return STT_SPEECH_MODEL_DEFAULT;
+	const value = raw.trim().toLowerCase();
+	if (value !== "small" && value !== "medium") {
+		throw new Error(`OPENSCREEN_STT_MODEL must be "small" or "medium", got "${raw}"`);
+	}
+	return value;
+}
 
 export interface SttModelFile {
 	/** Relative path within the model directory (e.g. "ggml-small-q8_0.bin"). */
@@ -65,12 +93,28 @@ const MODEL_FILE = "ggml-small-q8_0.bin";
 // installs. This revision was checked against HuggingFace's paths-info API — its
 // LFS oid for MODEL_FILE is exactly the digest below.
 const MODEL_REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1";
+// `medium` at q5_0 (539 MB), the same reduction level `small` ships at, so the two
+// are compared at equal compression cost. fp16 `ggml-medium.bin` (1,53 GB) is
+// deliberately NOT offered: it buys bytes, not WER, on CPU.
+const MEDIUM_FILE = "ggml-medium-q5_0.bin";
 
 const VAD_REPO = "ggml-org/whisper-vad";
 const VAD_FILE = "ggml-silero-v6.2.0.bin";
 const VAD_REVISION = "9ffd54a1e1ee413ddf265af9913beaf518d1639b";
 
 export const STT_MODELS: Record<SttModelId, SttModelDescriptor> = {
+	"whisper-medium": {
+		cacheDir: "whisper-ggml",
+		repoId: MODEL_REPO,
+		files: [
+			{
+				name: MEDIUM_FILE,
+				url: `${MODEL_BASE}/${MODEL_REPO}/resolve/${MODEL_REVISION}/${MEDIUM_FILE}`,
+				expectedSha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+				approximateBytes: 539_212_467,
+			},
+		],
+	},
 	whisper: {
 		cacheDir: "whisper-ggml",
 		repoId: MODEL_REPO,
@@ -188,6 +232,7 @@ export async function ensureAligner(opts: {
 export function modelPaths(baseDir: string): Record<SttModelId, string> {
 	return {
 		whisper: path.join(baseDir, STT_MODELS.whisper.cacheDir, MODEL_FILE),
+		"whisper-medium": path.join(baseDir, STT_MODELS["whisper-medium"].cacheDir, MEDIUM_FILE),
 		"silero-vad": path.join(baseDir, STT_MODELS["silero-vad"].cacheDir, VAD_FILE),
 	};
 }

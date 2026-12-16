@@ -320,6 +320,14 @@ export function runCli(command: CliCommand): void {
 				return;
 			}
 
+			// `--model small|medium` picks the speech model the STT stack loads. The choice is
+			// read by `selectedSpeechModel()` from the environment when `prepare()` runs, so a
+			// flag is the same switch as an explicit `OPENSCREEN_STT_MODEL=` — no second path,
+			// and the renderer's own runs (no flag) keep the default.
+			if (command.kind === "captions" && command.model) {
+				process.env.OPENSCREEN_STT_MODEL = command.model;
+			}
+
 			if (command.kind === "pack") {
 				const code = await runPackCommand(
 					command.projectPath,

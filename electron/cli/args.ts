@@ -91,7 +91,8 @@ Usage:
   openscreen pack <project.openscreen> --out <dir>   Copy project + media into one portable folder
   openscreen captions <project.openscreen>           Transcribe (on-device Whisper) and turn captions on
                      [--min-words <1-12>] [--max-words <1-12>]
-                     [--language <code>] [--srt <file> | --vtt <file>]
+                     [--language <code>] [--model small|medium]
+                     [--srt <file> | --vtt <file>]
   openscreen info <project.openscreen> [--json]      Inspect a project file
   openscreen mcp                                     Serve the agent tools over MCP on stdio
   openscreen help                                    Show this help
@@ -520,6 +521,9 @@ function parseCaptions(args: string[], cwd: string): CliCommand {
 	// which is what "recognise this Russian recording as Russian" has to mean. Omitted, the
 	// engine detects as it does today.
 	let language: string | null = null;
+	// Which speech model transcribes: small (264 MB, the default) or medium (539 MB).
+	// Omitted means the default, so a request that did not choose one is not told to.
+	let model: "small" | "medium" | null = null;
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
 		if (arg === "--srt" || arg === "--vtt") {
@@ -549,6 +553,16 @@ function parseCaptions(args: string[], cwd: string): CliCommand {
 				);
 			}
 			language = code;
+			i = next;
+		} else if (arg === "--model") {
+			const [value, next] = takeValue(args, i, arg);
+			const size = value.trim().toLowerCase();
+			// A typo must not silently measure the other model (i5: the choice is made by
+			// WER on a reference set, and a fallback would attribute medium's numbers to small).
+			if (size !== "small" && size !== "medium") {
+				throw new Error(`--model must be "small" or "medium", got "${value}"`);
+			}
+			model = size;
 			i = next;
 		} else if (arg === "--min-words" || arg === "--max-words") {
 			const [value, next] = takeValue(args, i, arg);
@@ -591,6 +605,7 @@ function parseCaptions(args: string[], cwd: string): CliCommand {
 		// `language` is a plain string here, so the flag's absence is the absence of the key:
 		// the engine must not be told "auto" as if the user had chosen it.
 		...(language ? { language } : {}),
+		...(model ? { model } : {}),
 	};
 }
 
