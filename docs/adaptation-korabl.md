@@ -110,11 +110,30 @@ merge/правки JS обязателен `npm run build-vite` (`tsc && vite bu
 2. сверить, что в `dist-electron/main.js` импорт указывает на новый хеш main-чанка, а
    лишних чанков нет (теперь это гарантирует `prebuild-vite`; ручная проверка — от
    подмены хешей при сверке с пакетом);
-3. `npm run build:native:linux` (если менялся нативный код; иначе payload от прошлой сборки);
-4. `OPENSCREEN_SYMBOL_FLOOR=host npx electron-builder --linux deb pacman --config.npmRebuild=false --publish never`;
+3. **пересобрать нативные артефакты, которые старше своих исходников** — `before-pack`
+   отказывает двумя разными гейтами, и оба раза отказ верен (16.12: сначала устарел
+   аддон композитора против `crates/compositor/src` после мержа upstream, затем helper
+   против `src/` после правок x11/encoder; ни один флаг не обходит — пересобрать):
+   - аддон композитора: `npm run build:native:compositor:linux` (~2 мин, кладёт
+     `electron/native/bin/linux-x64/compositor_view.node` + 6 переименованных ffmpeg-библиотек);
+   - helper: `cd electron/native/pipewire-capture && cargo build --release` и скопировать
+     `target/release/openscreen-pipewire-helper` в **оба** места —
+     `electron/native/pipewire-capture/build/` и `electron/native/bin/linux-x64/`
+     (приложение запускает копию из `bin/`, бэкап в `build/` — для тестов);
+   - проверить одной командой: `find crates/compositor/src crates/compositor-view-napi/src
+     electron/native/pipewire-capture/src -newer electron/native/bin/linux-x64/compositor_view.node
+     -newer electron/native/bin/linux-x64/openscreen-pipewire-helper` — пусто = свежо;
+4. `OPENSCREEN_SYMBOL_FLOOR=host npx electron-builder --linux deb pacman --config.npmRebuild=false --publish never`
+   (без `OPENSCREEN_SYMBOL_FLOOR=host` первый гейт `before-pack` откажет: сборка на этой
+   машине линкуется с более новым glibc, чем потолок для старых дистрибутивов; `host` —
+   документированный способ для сборки под эту машину, см. `scripts/before-pack.cjs`);
 5. проверить содержимое пакета из `app.asar` (`@electron/asar`): версия, маркеры правок
    (`Демо КРУК`, «Адаптация под платформу Корабль», `screencasts`), `exportCaptions`;
-6. sha256 helper'а в пакете сверить с диском (`2dc972d4…c635bd` на 2.4.0) — его подписывает приёмка.
+6. sha256 helper'а в пакете сверить с диском (`2dc972d4…c635bd` на 2.4.0, `81088c8e…` на 2.4.2)
+   — его подписывает приёмка. Правило Лабы 09.12: отпечаток в пакете = отпечаток принятой
+   головы, и проверять его НАДО ПОСЛЕ упаковки, а не до (упаковка могла подложить другую копию);
+7. версия в пакете из `app.asar` и из метаданных формата (`pkgver` в `.pacman`, `Version` в
+   `.deb`) должны совпадать с `package.json`: 16.12 на 2.4.2 — 2.4.2 / 2.4.2-1 / 2.4.2 / 2.4.2.
 
 ## Открытые ожидания (waits)
 
