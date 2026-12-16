@@ -1034,13 +1034,18 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
                 request.source.clone(),
                 scaled_height,
                 cursor_mode == crate::portal::CursorMode::Embedded,
-                // NV12 zero-copy даёт кадр размером ИСТОЧНИКА: если запись просит
-                // масштаб (1080p-пресет из 4K), уменьшение делает конвертер энкодера,
-                // и готовый NV12 4K ему не подошёл бы (проверено: «nv12 frame
-                // 3840x2160 does not match the encoder's 1920x1080»). Такой записи —
-                // обычный RGB-путь, как было до zero-copy.
+                // NV12 zero-copy годится только когда (а) запись не масштабирует —
+                // NV12 приходит размером ИСТОЧНИКА, а при maxHeight уменьшает конвертер
+                // энкодера; и (б) staging-кадр энкодера и правда NV12 — у софтового
+                // YUV420P с хромой в отдельной плоскости (регрессия 16.12: software
+                // писал 0 кадров и падал на «stage_nv12 requires an NV12 staging
+                // frame»). Оба случая — обычный RGB-путь, как было до zero-copy.
                 request.output_size(desktop.width.into(), desktop.height.into())
-                    == (desktop.width.into(), desktop.height.into()),
+                    == (desktop.width.into(), desktop.height.into())
+                    && capture
+                        .as_ref()
+                        .map(|capture| capture.accepts_nv12())
+                        .unwrap_or(false),
             ))
         }
         _ => None,
