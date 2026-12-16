@@ -790,7 +790,12 @@ struct FramePipe {
 }
 
 impl FramePipe {
-    fn start(source: Option<Source>, scaled_height: Option<u16>, paint_cursor_mode: bool) -> Self {
+    fn start(
+        source: Option<Source>,
+        scaled_height: Option<u16>,
+        paint_cursor_mode: bool,
+        allow_nv12: bool,
+    ) -> Self {
         let (tx, rx) = mpsc::sync_channel::<PipeFrame>(1);
         let stop = Arc::new(AtomicBool::new(false));
         let stop_thread = Arc::clone(&stop);
@@ -808,7 +813,7 @@ impl FramePipe {
                 // origin спрашивается на каждом кадре: экран между кадрами может
                 // переконфигурироваться, и клип считается по нему.
                 let prepared = match desktop.origin() {
-                    Ok(origin) if !paint_cursor_mode => match desktop.read_nv12(origin) {
+                    Ok(origin) if allow_nv12 && !paint_cursor_mode => match desktop.read_nv12(origin) {
                         Some(Ok(nv12)) => Ok(PipeFrame::Nv12 {
                             y: nv12.0,
                             uv: nv12.1,
@@ -1029,6 +1034,13 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
                 request.source.clone(),
                 scaled_height,
                 cursor_mode == crate::portal::CursorMode::Embedded,
+                // NV12 zero-copy даёт кадр размером ИСТОЧНИКА: если запись просит
+                // масштаб (1080p-пресет из 4K), уменьшение делает конвертер энкодера,
+                // и готовый NV12 4K ему не подошёл бы (проверено: «nv12 frame
+                // 3840x2160 does not match the encoder's 1920x1080»). Такой записи —
+                // обычный RGB-путь, как было до zero-copy.
+                request.output_size(desktop.width.into(), desktop.height.into())
+                    == (desktop.width.into(), desktop.height.into()),
             ))
         }
         _ => None,
