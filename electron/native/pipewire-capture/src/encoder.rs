@@ -942,6 +942,85 @@ impl VideoEncoder {
         Ok(())
     }
 
+    /// Ставит уже готовый NV12 (Y-плоса + интерливная UV), сконвертированный в
+    /// читающем потоке прямо из SHM-среза — без промежуточной RGB-копии в 33 МБ.
+    ///
+    /// Только VAAPI/Vulkan: у софтового энкодера staging-кадр YUV420P, где хрома в
+    /// своей плоскости (как раз этот класс дефекта и ловил тест `Cr 48`).
+    pub fn stage_nv12(
+        &mut self,
+        y: &[u8],
+        uv: &[u8],
+        width: usize,
+        height: usize,
+    ) -> Result<(), String> {
+        if self.backend.upload_format() != ff::AV_PIX_FMT_NV12 {
+            return Err("stage_nv12 requires an NV12 staging frame (VAAPI or Vulkan)".into());
+        }
+        if width != self.params.out_width as usize || height != self.params.out_height as usize {
+            return Err(format!(
+                "nv12 frame {width}x{height} does not match the encoder's {}x{}",
+                self.params.out_width, self.params.out_height
+            ));
+        }
+        if y.len() < width * height || uv.len() < width * (height / 2) {
+            return Err(format!(
+                "nv12 planes too short: y {} uv {} for {width}x{height}",
+                y.len(),
+                uv.len()
+            ));
+        }
+        // SAFETY: `sw_frame` is the staging frame this encoder allocated for the configured
+        // output size and NV12 format; make_writable keeps it ours while the encoder may
+        // still reference a previous one.
+        let writable = unsafe { ff::av_frame_make_writable(self.sw_frame) };
+        if writable < 0 {
+            return Err(format!(
+                "av_frame_make_writable: {}",
+                ff::err_to_string(writable)
+            ));
+        }
+        let (y_dst, uv_dst, y_stride, uv_stride) = unsafe {
+            (
+                (*self.sw_frame).data[0] as *mut u8,
+                (*self.sw_frame).data[1] as *mut u8,
+                (*self.sw_frame).linesize[0] as usize,
+                (*self.sw_frame).linesize[1] as usize,
+            )
+        };
+        if y_dst.is_null() || uv_dst.is_null() || y_stride < width || uv_stride < width {
+            return Err("nv12 staging frame has no room for this geometry".into());
+        }
+        for row in 0..height {
+            // SAFETY: `y_stride >= width` checked above, and the frame holds `height` rows.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    y.as_ptr().add(row * width),
+                    y_dst.add(row * y_stride),
+                    width,
+                )
+            };
+        }
+        for row in 0..height / 2 {
+            // SAFETY: `uv_stride >= width` checked above; NV12 chroma is one interleaved
+            // plane of `width` bytes per chroma row.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    uv.as_ptr().add(row * width),
+                    uv_dst.add(row * uv_stride),
+                    width,
+                )
+            };
+        }
+        // A staged CPU frame supersedes any dmabuf surface left from earlier frames, same
+        // rule as `stage`'s sws path.
+        if !self.hw_staged.is_null() {
+            unsafe { ff::av_frame_free(&mut self.hw_staged) };
+        }
+        self.staged = true;
+        Ok(())
+    }
+
     /// Stages a ready VAAPI NV12 surface produced by the dmabuf importer. Takes
     /// ownership of `frame`; the previous one is released. Unlike [`Self::stage`]
     /// there is no conversion or upload — the surface is encoded as-is and held
@@ -2035,7 +2114,7 @@ mod tests {
 ///
 /// SAFETY: `src` must hold `height` rows of `width` 4-byte pixels at `stride`, and the
 /// planes must be writable at least `width`×`height` (Y) and `width`×`height/2` (UV).
-unsafe fn native_bgrx_to_nv12(
+pub(crate) unsafe fn native_bgrx_to_nv12(
     src: *const u8,
     stride: usize,
     width: usize,

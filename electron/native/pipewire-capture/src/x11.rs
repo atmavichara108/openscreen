@@ -246,6 +246,88 @@ impl Desktop {
         })
     }
 
+    /// Читает полный кадр Display прямо из SHM-среза в NV12 — без промежуточной RGB-копии.
+    ///
+    /// ЗАЧЕМ (16.12). RGB-кадр 4K — это 33 МБ: копируются в буфер кадра, читаются
+    /// конвертером (ещё 12 МБ на выход) и только потом грузятся на GPU. Конвертация из
+    /// SHM-среза убирает копию целиком: читающий поток отдаёт уже NV12 на 12 МБ, и на
+    /// кадр уходит ~66 МБ движения памяти меньше — именно этого не хватало piped-режиму
+    /// до 45 к/с (трафик был ~168 МБ на кадр).
+    ///
+    /// `None` — условия не выполнены, вызывающий идёт обычным путём через `frame()`:
+    /// не Display-источник, нет SHM, идёт scaled-read, или регион был бы обрезан краем
+    /// экрана (тогда буфер кадра обязан быть нулевым вне региона).
+    fn read_nv12(&self, origin: (i32, i32)) -> Option<Result<(Vec<u8>, Vec<u8>, usize, usize), String>> {
+        if !matches!(self.source, Source::Display { .. }) || self.output.is_some() {
+            return None;
+        }
+        let shm = self.shm.as_ref()?;
+        // Полный кадр: без клипа — иначе часть пикселей региона выходит за буфер.
+        let rect = clip(origin, (self.width, self.height), self.root_size)?;
+        if rect.0 != origin.0 as i16
+            || rect.1 != origin.1 as i16
+            || rect.2 != self.width
+            || rect.3 != self.height
+        {
+            return None;
+        }
+        Some((|| -> Result<(Vec<u8>, Vec<u8>, usize, usize), String> {
+            self.connection
+                .shm_get_image(
+                    self.root,
+                    rect.0,
+                    rect.1,
+                    rect.2,
+                    rect.3,
+                    u32::MAX,
+                    ImageFormat::Z_PIXMAP.into(),
+                    shm.seg,
+                    0,
+                )
+                .map_err(|e| e.to_string())?
+                .reply()
+                .map_err(|e| e.to_string())?;
+            let (w, h) = (usize::from(self.width), usize::from(self.height));
+            let stride = w * 4;
+            let mut y: Vec<u8> = Vec::with_capacity(w * h);
+            let mut uv: Vec<u8> = Vec::with_capacity(w * h / 2);
+            // SAFETY: конвертер пишет каждый байт обеих плоскостей — ширина и высота
+            // чётные (проверено в `open`), а выход 1:1 не оставляет непокрытых колонок.
+            // Сегмент SHM длиной `stride * height` = размеру этого региона.
+            unsafe {
+                y.set_len(w * h);
+                uv.set_len(w * h / 2);
+            }
+            let mut planes = [
+                y.as_mut_ptr(),
+                uv.as_mut_ptr(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ];
+            let linesizes = [w as i32, w as i32, 0, 0, 0, 0, 0, 0];
+            // SAFETY: SHM-сегмент содержит `height` строк `width * 4` байт (см. `Shm::open`),
+            // плоскостям выделено NV12 двух плоскостей этого 1:1-геометрии.
+            unsafe {
+                encoder::native_bgrx_to_nv12(
+                    shm.ptr,
+                    stride,
+                    w,
+                    h,
+                    w,
+                    h,
+                    true,
+                    planes.as_mut_ptr(),
+                    linesizes.as_ptr(),
+                );
+            }
+            Ok((y, uv, w, h))
+        })())
+    }
+
     /// Reads the source region already scaled down, by asking the X server to composite it into
     /// a smaller pixmap and reading that. The full 4K frame costs 12.7 ms of read+copy, most of
     /// it bytes on the wire; a 1920×1080 pixmap is an eighth of them (приёмка 09.12).
@@ -680,21 +762,36 @@ fn paint_cursor(frame: &mut shim::Frame, cursor: &GetCursorImageReply, origin: (
 ///
 /// Только Display-источники: Window-источник перенаправлен (redirect) и именован
 /// pixmap'ом на СВОЁМ соединении, второе соединение этого для того же окна не повторит.
+/// Что читающий поток отдаёт в цикл записи.
+///
+/// `Nv12` — кадр уже сконвертирован из SHM-среза: 12 МБ вместо 33 МБ RGB, посреди не
+/// было промежуточной копии. `Rgb` — обычный кадр (scaled-read, Window-источник,
+/// режим с врисованным курсором), как было.
+enum PipeFrame {
+    Nv12 {
+        y: Vec<u8>,
+        uv: Vec<u8>,
+        width: usize,
+        height: usize,
+    },
+    Rgb(shim::Frame),
+}
+
 enum Take {
-    Frame(shim::Frame),
+    Frame(PipeFrame),
     Idle,
     Closed,
 }
 
 struct FramePipe {
-    rx: mpsc::Receiver<shim::Frame>,
+    rx: mpsc::Receiver<PipeFrame>,
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
 impl FramePipe {
-    fn start(source: Option<Source>, scaled_height: Option<u16>) -> Self {
-        let (tx, rx) = mpsc::sync_channel::<shim::Frame>(1);
+    fn start(source: Option<Source>, scaled_height: Option<u16>, paint_cursor_mode: bool) -> Self {
+        let (tx, rx) = mpsc::sync_channel::<PipeFrame>(1);
         let stop = Arc::new(AtomicBool::new(false));
         let stop_thread = Arc::clone(&stop);
         let handle = std::thread::spawn(move || {
@@ -710,7 +807,28 @@ impl FramePipe {
                 }
                 // origin спрашивается на каждом кадре: экран между кадрами может
                 // переконфигурироваться, и клип считается по нему.
-                let frame = match desktop.origin().and_then(|origin| desktop.frame(origin)) {
+                let prepared = match desktop.origin() {
+                    Ok(origin) if !paint_cursor_mode => match desktop.read_nv12(origin) {
+                        Some(Ok(nv12)) => Ok(PipeFrame::Nv12 {
+                            y: nv12.0,
+                            uv: nv12.1,
+                            width: nv12.2,
+                            height: nv12.3,
+                        }),
+                        // Условия zero-copy не выполнены (SHM нет, scaled-read, регион бы
+                        // обрезан): обычный путь через `frame()`.
+                        None | Some(Err(_)) => match desktop.frame(origin) {
+                            Ok(frame) => Ok(PipeFrame::Rgb(frame)),
+                            Err(error) => Err(error),
+                        },
+                    },
+                    Ok(origin) => match desktop.frame(origin) {
+                        Ok(frame) => Ok(PipeFrame::Rgb(frame)),
+                        Err(error) => Err(error),
+                    },
+                    Err(error) => Err(error),
+                };
+                let frame = match prepared {
                     Ok(frame) => frame,
                     // Сбой чтения посреди кадра завершает читателя; цикл дожмует то, что
                     // успел закодировать, и закончит запись, а не закрутит пустой цикл.
@@ -739,9 +857,6 @@ impl FramePipe {
         }
     }
 
-    /// Новый кадр за `wait`: `Frame` — пришёл; `Idle` — тик идёт обслуживать
-    /// управляющие сообщения, а не ждёт кадр насмерть; `Closed` — поток чтения умер
-    /// (соединение не открылось или чтение сорвалось), цикл вернётся к чтению здесь.
     fn take(&self, wait: Duration) -> Take {
         match self.rx.recv_timeout(wait) {
             Ok(frame) => Take::Frame(frame),
@@ -910,7 +1025,11 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
                     .map(|value| value != "0")
                     .unwrap_or(true) =>
         {
-            Some(FramePipe::start(request.source.clone(), scaled_height))
+            Some(FramePipe::start(
+                request.source.clone(),
+                scaled_height,
+                cursor_mode == crate::portal::CursorMode::Embedded,
+            ))
         }
         _ => None,
     };
@@ -970,25 +1089,45 @@ pub fn run<W: Write>(request: &Request, emitter: &mut Emitter<W>) -> Result<(), 
                     // сообщения, а не на повтор уже поставленного кадра.
                     let taken = match pipe.as_ref().filter(|_| !pipe_dead) {
                         Some(pipe) => match pipe.take(interval * 2) {
-                            Take::Frame(frame) => Some(frame),
-                            Take::Idle => None,
+                            Take::Frame(frame) => match frame {
+                                PipeFrame::Nv12 {
+                                    y,
+                                    uv,
+                                    width,
+                                    height,
+                                } => {
+                                    capture.stage_nv12(&y, &uv, width, height)?;
+                                    capture.advance()?;
+                                    true
+                                }
+                                PipeFrame::Rgb(mut frame) => {
+                                    if cursor_mode == crate::portal::CursorMode::Embedded {
+                                        paint_cursor(&mut frame, &cursor, origin);
+                                    }
+                                    capture.stage(&frame)?;
+                                    capture.advance()?;
+                                    true
+                                }
+                            }
+                            Take::Idle => false,
                             Take::Closed => {
                                 pipe_dead = true;
-                                None
+                                false
                             }
                         },
-                        None => Some(desktop.frame(origin)?),
-                    };
-                    let staged = if let Some(mut frame) = taken {
-                        if cursor_mode == crate::portal::CursorMode::Embedded {
-                            paint_cursor(&mut frame, &cursor, origin);
+                        None => {
+                            let mut frame = desktop.frame(origin)?;
+                            if cursor_mode == crate::portal::CursorMode::Embedded {
+                                paint_cursor(&mut frame, &cursor, origin);
+                            }
+                            capture.stage(&frame)?;
+                            capture.advance()?;
+                            true
                         }
-                        capture.stage(&frame)?;
-                        capture.advance()?;
-                        true
-                    } else {
-                        false
                     };
+                    // `taken` теперь сам ответит, поставлен ли кадр (каждая ветка своей
+                    // рукой ставит и энкодит — своя геометрия у NV12 и RGB).
+                    let staged = taken;
                     if staged && !started {
                         emitter
                             .emit(&Event::CaptureStarted {

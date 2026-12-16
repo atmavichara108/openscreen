@@ -566,6 +566,30 @@ impl Capture {
         Ok(StageOutcome::Staged)
     }
 
+    /// Ставит кадр, уже сконвертированный в NV12 читающим потоком (X11 SHM → NV12).
+    /// Полный кадр Display: регион — весь источник, поэтому content rect начинается в
+    /// нуле, а геометрия равна закоммиченной. Пауза держит ту же границу, что и `stage`.
+    pub fn stage_nv12(
+        &mut self,
+        y: &[u8],
+        uv: &[u8],
+        width: usize,
+        height: usize,
+    ) -> Result<StageOutcome, String> {
+        if self.paused_at.is_some() {
+            return Ok(StageOutcome::Frozen);
+        }
+        self.content = shim::CropRect {
+            x: 0,
+            y: 0,
+            width: self.committed_width,
+            height: self.committed_height,
+        };
+        self.encoder.stage_nv12(y, uv, width, height)?;
+        self.mark_started();
+        Ok(StageOutcome::Staged)
+    }
+
     /// Starts the timeline on the first staged frame and drops the audio backlog.
     ///
     /// Audio has been accumulating since the process started, while the portal
