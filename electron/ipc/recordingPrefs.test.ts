@@ -26,6 +26,8 @@ const defaults: RecordingPrefs = {
 	autoZoomEnabled: true,
 	// Screen frame rate to aim for; 60 unless the user steps down (инцидент 08.12).
 	frameRate: 60,
+	// Write size of the file: 0 = source size, else downscale (инцидент 08.12).
+	outputHeight: 0,
 };
 let dir: string;
 beforeEach(() => {

@@ -2435,7 +2435,8 @@ describe("buildSceneDescription.captions", () => {
 		const scene = buildSceneDescription(docWithCaptions(true));
 		expect(scene.annotations).toHaveLength(1);
 		expect(scene.annotations[0]).toMatchObject({ kind: "text" });
-		expect(scene.annotations[0].text?.content).toBe("hello there friend");
+		// Корабль: пунктуация реплик (P1-4) применяется и к аннотации компоситора.
+		expect(scene.annotations[0].text?.content).toBe("Hello there friend.");
 	});
 
 	it("sends nothing while the caption layer is hidden", () => {

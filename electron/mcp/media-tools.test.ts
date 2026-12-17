@@ -1006,7 +1006,9 @@ describe("exportCaptions", () => {
 			entries: 2,
 		});
 		expect(await fs.readFile(srt, "utf8")).toBe(
-			"1\n00:00:01,000 --> 00:00:02,000\nhello there\n\n2\n00:00:04,000 --> 00:00:05,000\ngoodbye\n",
+			// Корабль: реплики субтитров пунктirуются и капитализируются (P1-4), так что
+			// в файл уходит «Hello there.» и «Goodbye.», а не сырой текст слов.
+			"1\n00:00:01,000 --> 00:00:02,000\nHello there.\n\n2\n00:00:04,000 --> 00:00:05,000\nGoodbye.\n",
 		);
 		const vtt = path.join(dir, "demo.vtt");
 		await call("exportCaptions", { projectId, path: vtt });
