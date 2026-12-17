@@ -326,6 +326,18 @@ export function runCli(command: CliCommand): void {
 			// and the renderer's own runs (no flag) keep the default.
 			if (command.kind === "captions" && command.model) {
 				process.env.OPENSCREEN_STT_MODEL = command.model;
+				// Measured on CPU (i5, 17.12): medium runs at rtf 7.2 against small's 1.15 —
+				// a 20–30-minute recording is 2,4–3,6 hours to caption. Said up front, not
+				// discovered after the first one finishes.
+				if (command.model === "medium") {
+					output.info(
+						"Warning: --model medium is ~6,5x slower than small on CPU (rtf ≈7,2): " +
+							"subtitles on a 20–30-minute recording can take 2,4–3,6 hours.",
+					);
+					output.event("warning", {
+						message: "--model medium: rtf ≈7,2 on CPU, subtitles may outlast the recording",
+					});
+				}
 			}
 
 			if (command.kind === "pack") {
