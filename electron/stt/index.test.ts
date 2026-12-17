@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 
 import { planChunks } from "./chunking";
 import { _resetSttManagerForTests, getSttManager, SttManager, shutdownStt } from "./index";
+import { selectedSpeechModel } from "./modelManager";
 import type { SttStatusEvent, SttTranscribeResponse } from "./transcriptionContract";
 
 // We swap the long-lived modules for fakes so the manager's `init()` and
@@ -45,7 +46,7 @@ vi.mock("./modelManager", () => ({
 		"whisper-medium": `${base}/whisper-ggml/ggml-medium-q5_0.bin`,
 	}),
 	// The real one reads OPENSCREEN_STT_MODEL; the tests run on the default model.
-	selectedSpeechModel: () => "small",
+	selectedSpeechModel: vi.fn(() => "small"),
 }));
 
 vi.mock("./gpuDetector", () => ({
@@ -95,6 +96,16 @@ describe("SttManager", () => {
 		const phases = sink.mock.calls.map(([event]) => event.phase);
 		expect(phases[0]).toBe("model");
 		expect(phases).toContain("transcribe");
+	});
+
+	it("init() loads the medium model when OPENSCREEN_STT_MODEL picks it (i5)", async () => {
+		// The switch is the one path: `--model medium` sets the env var, `prepare()`
+		// reads it here, and the server must start on the medium file — not small.
+		vi.mocked(selectedSpeechModel).mockReturnValueOnce("medium");
+		const mgr = new SttManager();
+		await mgr.init({ modelsBaseDir: "/tmp/fake-stt-models" });
+		const call = fakeWhisperServer.start.mock.calls.at(-1)?.[0] as { modelPath: string };
+		expect(call.modelPath).toContain("ggml-medium-q5_0.bin");
 	});
 
 	it("transcribe() returns the server's phrase + word segments", async () => {
